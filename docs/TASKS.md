@@ -1,0 +1,54 @@
+Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi acceptance criteria, lalu jalankan Definition of Done (AGENTS §1.8). Centang task di file ini setelah selesai.
+
+### Fase 0 — Fondasi
+
+- [x] **T-001 Bootstrap proyek.** Acuan: AGENTS §1.2, ARCHITECTURE §3.3. Buat proyek CI4, set timezone `Asia/Jakarta`, struktur folder §3.3 (folder kosong diberi `.gitkeep`), `.env.example`, script Composer (`test`, `analyse`, `fix`), konfigurasi PHPStan level 6 dan PHP-CS-Fixer PSR-12, serta `docs/DECISIONS.md`. _Acceptance:_ ketiga script berjalan (boleh 0 tes); halaman awal tampil; `.env` ada di `.gitignore`; versi PHP sesuai server.
+- [ ] **T-002 Migration dan seeder.** Acuan: DATABASE (seluruh bagian). Buat migration sesuai urutan dan seeder awal. _Acceptance:_ `migrate` dan `migrate:rollback` sukses di database kosong; seeder mengisi `exception_types`, `settings`, dan admin; tes memverifikasi unique key `raw_logs` dan `schedules`.
+- [ ] **T-003 Autentikasi dan RBAC.** Login/logout, `AuthFilter`, `RoleFilter`, pembatasan percobaan login (5 kali/15 menit), ganti password wajib untuk admin awal. _Acceptance:_ akses tanpa login diarahkan ke login; role tak berhak mendapat 403; ada tes filter.
+- [ ] **T-004 Layout dasar UI.** Template Bootstrap 5 (menu sesuai UI_REPORTS §7.1), flash message, komponen tabel dan paginasi, helper format tanggal/durasi. _Acceptance:_ semua halaman memakai layout yang sama; menu tampil sesuai role.
+
+### Fase 1 — Device dan ADMS
+
+- [ ] **T-005 AdmsParser dan AdmsResponseBuilder.** Acuan: ADMS §5.4, REFERENCE_CODE. Class murni dengan tes berbasis fixture. _Acceptance:_ kasus valid, baris rusak, tanggal tidak valid (2026-02-31), baris kosong, serta pemisah baris CRLF dan LF lulus.
+- [ ] **T-006 Endpoint ADMS.** Acuan: ADMS §5.2–§5.6. Controller tipis, `AdmsService`, `AdmsDeviceFilter`, pengecualian CSRF untuk `iclock/*`. _Acceptance:_ seluruh skenario §5.7 lulus; setiap request tercatat di `adms_request_logs`; push ulang tidak menambah baris `raw_logs`.
+- [ ] **T-007 Manajemen device (UI).** List, detail, aktifkan/nonaktifkan, status online, antrian perintah (reboot, tarik ulang log). _Acceptance:_ aktivasi device `pending` meng-enqueue `raw_logs` yang belum diproses; perintah muncul pada `getrequest` berikutnya.
+- [ ] **T-008 Pemetaan PIN.** Halaman PIN belum terdaftar (dari `raw_logs.employee_id IS NULL`, dikelompokkan per PIN) dengan aksi menghubungkan ke pegawai: isi `employee_id` pada log lama dan enqueue. _Acceptance:_ tes pemetaan massal; log lama ikut terpetakan.
+
+### Fase 2 — Master data
+
+- [ ] **T-009 Departemen.** CRUD hierarki dan validasi hapus (FR-MD-1). _Acceptance:_ tidak bisa dihapus bila punya pegawai/sub-departemen; parent melingkar ditolak.
+- [ ] **T-010 Pegawai.** CRUD, nonaktifkan, impor CSV (kolom: `employee_no, pin, nik, name, department_code, position, join_date`). _Acceptance:_ PIN dan nomor pegawai unik; impor melaporkan baris invalid per baris tanpa menggagalkan baris valid.
+- [ ] **T-011 Kalender libur.** CRUD; berlaku semua atau satu departemen. _Acceptance:_ tidak ada duplikat (tanggal + lingkup); perubahan meng-enqueue pegawai terdampak untuk tanggal itu.
+- [ ] **T-012 Shift.** CRUD sesuai tabel `shifts`. Validasi: jam pulang ≤ jam masuk hanya sah bila `is_overnight = 1`; istirahat harus berada di dalam rentang shift. _Acceptance:_ tes validasi; shift yang dipakai tidak dapat dihapus, hanya dinonaktifkan.
+- [ ] **T-013 Exception.** Master jenis, pengajuan, approval; validasi tumpang tindih; parsial hanya untuk satu hari. _Acceptance:_ approval meng-enqueue hari terdampak; supervisor hanya melihat departemennya.
+
+### Fase 3 — Schedule
+
+- [ ] **T-014 Schedule manual.** `ScheduleService`, grid bulanan, penugasan massal. _Acceptance:_ upsert idempoten per (pegawai, tanggal); perubahan meng-enqueue; grid 200 pegawai × 31 hari tampil < 3 detik.
+- [ ] **T-015 Pola jadwal.** CRUD pola dan `ScheduleGenerator` (spark `schedule:generate`) yang menulis ke `schedules` dengan `source = pattern` tanpa menimpa `source = manual`. _Acceptance:_ tes pola mingguan (indeks berbasis Senin) dan rotasi 3 hari.
+
+### Fase 4 — Core engine
+
+- [ ] **T-016 Domain value object.** Enum, `Policy`, `ShiftSpec`, `DayContext`, `DayResult`, `Minutes`, dan `PolicyFactory` (dari `settings`). Acuan: REFERENCE_CODE. _Acceptance:_ PHPStan bersih; tes `Minutes` (selisih bertanda, detik diabaikan).
+- [ ] **T-017 PunchResolver.** Window, dedup, dan pembagian tap pada window tumpang tindih (BUSINESS_RULES §4.1). _Acceptance:_ tes dedup 5 menit, tap di luar window dibuang, shift malam, dua window tumpang tindih.
+- [ ] **T-018 AttendanceCalculator.** Sesuai BUSINESS_RULES §3–§4. _Acceptance:_ seluruh 16 kasus BUSINESS_RULES §6 hijau sebagai data provider test.
+- [ ] **T-019 DayContextBuilder.** Merakit `DayContext` dari `schedules`, `holidays` (menghormati `override_holiday`), `employee_exceptions` (penuh/parsial → `effectiveStart`/`effectiveEnd`), dan tap dari `raw_logs` lewat `PunchResolver`. _Acceptance:_ tes integrasi dengan database untuk kasus §6 nomor 10–13 dan exception parsial.
+- [ ] **T-020 CalculationService dan antrian.** `enqueue()` (upsert), worker `attendance:calculate` (batch, `SKIP LOCKED`, transaksi per batch), `attendance:nightly`; tulis `attendance_daily` (upsert; hormati lock/override), isi `raw_logs.processed_at`, catat `calculation_runs`. _Acceptance:_ idempoten; dua worker bersamaan tidak memproses pasangan yang sama; baris lock/override tidak berubah.
+- [ ] **T-021 Pemicu enqueue.** Sambungkan semua sumber perubahan (log, jadwal, libur, exception, shift, aktivasi device) sesuai BUSINESS_RULES §5. _Acceptance:_ tes per sumber memastikan pasangan yang tepat (dan hanya itu) masuk antrian.
+- [ ] **T-022 Halaman Calculate, override, kunci periode.** UI sesuai §7.3, override manual + audit, lock/unlock `payroll_periods`. _Acceptance:_ periode tidak bisa dikunci bila ada `INCOMPLETE`/`PENDING` (kecuali admin dengan catatan); baris terkunci tidak berubah oleh hitung ulang.
+
+### Fase 5 — Laporan
+
+- [ ] **T-023 Raw Data report.** Sesuai UI_REPORTS §7.4. _Acceptance:_ filter tanggal wajib; tanpa aturan bisnis; paginasi sisi server.
+- [ ] **T-024 Attendance report.** Sesuai §7.4, termasuk kolom Keterangan turunan. _Acceptance:_ pembatasan departemen untuk supervisor diuji; rentang maksimum 31 hari.
+- [ ] **T-025 Summary report.** Agregasi SQL sesuai BUSINESS_RULES §7 dan §7.4. _Acceptance:_ total cocok dengan penjumlahan Attendance Report pada periode yang sama (tes konsistensi); 500 pegawai ≤ 5 detik.
+- [ ] **T-026 Export CSV.** Semua laporan; UTF-8 BOM; streaming. _Acceptance:_ file terbuka benar di Excel; 10.000 baris tidak melampaui batas memori.
+
+### Fase 6 — Penyelesaian
+
+- [ ] **T-027 Audit log.** Helper audit untuk perubahan master, override, kunci periode, settings. _Acceptance:_ tiap aksi tercatat dengan nilai lama/baru dan user.
+- [ ] **T-028 Halaman Settings.** Edit nilai `settings` dengan validasi (mis. `late_mode` hanya `from_start`/`excess_only`). _Acceptance:_ perubahan memengaruhi hitung ulang berikutnya; tercatat di audit.
+- [ ] **T-029 Dashboard.** Kartu sesuai §7.3. _Acceptance:_ data sesuai query; tampil < 2 detik.
+- [ ] **T-030 Hardening dan dokumen operasional.** Jalankan checklist AGENTS §1.6, rate limit ADMS, header keamanan, tulis `docs/DEPLOY.md` (vhost Apache, cron, backup, restore). _Acceptance:_ semua checklist tercentang; uji push 500 baris ADMS < 1 detik; pembaruan `docs/ARCHITECTURE.md` bila ada penyimpangan.
+
+---

@@ -1,0 +1,19 @@
+parameters:
+    level: 6
+    # Nilai konstanta ini berubah sesuai environment saat aplikasi berjalan.
+    dynamicConstantNames:
+        - ENVIRONMENT
+        - CI_DEBUG
+    paths:
+        - app
+        - tests
+    excludePaths:
+        # Template HTML/PHP, bukan kelas.
+        - app/Views/*
+        # Config bawaan mereferensikan paket debug Kint yang tidak terpasang.
+        - app/Config/Kint.php
+    bootstrapFiles:
+        - phpstan-bootstrap.php
+    scanFiles:
+        - vendor/codeigniter4/framework/system/Common.php
+    tmpDir: build/phpstan

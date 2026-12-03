@@ -1,0 +1,45 @@
+### 7.1 Menu, route, dan hak akses
+
+| Menu              | Route                         | Role                                       |
+| ----------------- | ----------------------------- | ------------------------------------------ |
+| Dashboard         | `/`                           | semua                                      |
+| Device            | `/devices`, `/devices/(:num)` | admin                                      |
+| Departemen        | `/departments`                | admin, hr                                  |
+| Pegawai           | `/employees`                  | admin, hr                                  |
+| Kalender Libur    | `/holidays`                   | admin, hr                                  |
+| Shift Kerja       | `/shifts`                     | admin, hr                                  |
+| Exception         | `/exceptions`                 | admin, hr, supervisor (departemen sendiri) |
+| Schedule          | `/schedules`                  | admin, hr; supervisor (hanya lihat)        |
+| Calculate         | `/calculate`                  | admin, hr                                  |
+| Raw Data          | `/reports/raw`                | admin, hr                                  |
+| Attendance Report | `/reports/attendance`         | admin, hr, supervisor (departemen sendiri) |
+| Summary Report    | `/reports/summary`            | admin, hr, supervisor (departemen sendiri) |
+| Pengaturan        | `/settings`                   | admin                                      |
+| Pengguna          | `/users`                      | admin                                      |
+
+### 7.2 Pola UI umum
+
+- Semua daftar: pencarian, paginasi sisi server (25 baris/halaman), filter relevan.
+- Form: validasi sisi server, pesan error per field, nilai input dipertahankan saat gagal.
+- Hapus = konfirmasi, dan untuk data master berarti **nonaktifkan** (bukan hapus fisik).
+- Bootstrap 5, tabel responsif, flash message untuk hasil aksi.
+- Pembatasan data supervisor dipaksa di Repository berdasarkan `users.department_id`, bukan hanya disembunyikan di UI.
+
+### 7.3 Halaman khusus
+
+- **Dashboard**: kartu jumlah device online/offline; jumlah PIN belum terdaftar; hari ini (hadir, terlambat, alpha, pending); jumlah antrian kalkulasi tertunda.
+- **Detail Device**: info mesin, status online, 50 request terakhir (dari `adms_request_logs`), tombol perintah (reboot, tarik ulang log tanggal X–Y), tombol aktifkan/nonaktifkan.
+- **Schedule**: grid bulanan; baris = pegawai (filter departemen), kolom = tanggal, sel = kode shift atau OFF. Klik sel untuk memilih shift; pilih rentang untuk penugasan massal; tombol Generate dari Pola.
+- **Calculate**: pilih periode dan departemen → tombol Hitung Ulang (enqueue manual) → tampilkan sisa antrian dan hasil `calculation_runs`; daftar baris yang perlu koreksi (`INCOMPLETE`/`PENDING`) dengan form override manual; **peringatan** untuk pegawai aktif yang sama sekali tidak punya jadwal pada periode itu (agar tidak diam-diam terbaca `OFF`).
+
+### 7.4 Spesifikasi laporan
+
+**Raw Data** — filter: tanggal (wajib), mesin, PIN. Kolom: waktu tap, mesin, PIN, nama pegawai (jika terpetakan; jika tidak: belum terdaftar), status mesin, verify, diterima pada. Urut waktu menurun. Tanpa aturan bisnis apa pun.
+
+**Attendance Report** — filter: periode (wajib, maksimum 31 hari), departemen, pegawai, status. Kolom: Tanggal, No. Pegawai, Nama, Departemen, Shift, Jam Masuk (`first_in`), Jam Pulang (`last_out`), Status, Keterangan, Terlambat (menit), Pulang Cepat (menit), Durasi Kerja (jam:menit), Lembur (jam:menit). Kolom Keterangan diturunkan: “Terlambat n mnt”, “Pulang cepat n mnt”, nama jenis exception, atau nama hari libur.
+
+**Summary Report** — filter: bulan atau rentang periode payroll, departemen. Kolom: No. Pegawai, Nama, Departemen, Hari Kerja Terjadwal, Hadir, Terlambat (hari), Total Menit Terlambat, Sakit, Izin, Cuti, Dinas Luar, Alpha, Perlu Koreksi, Total Jam Kerja, Total Lembur (jam). Ada baris subtotal per departemen. “Hari Kerja Terjadwal” = jumlah baris yang memiliki shift (status bukan `LIBUR`/`OFF`). Dihitung dengan agregasi SQL di Repository, bukan loop PHP.
+
+**Export** — tombol CSV pada semua laporan: UTF-8 dengan BOM (agar Excel membaca benar), pemisah koma, baris pertama header, di-stream (tidak memuat seluruh hasil ke memori). Format tampilan: tanggal `d-m-Y`, jam `H:i`, durasi `H:MM`.
+
+---

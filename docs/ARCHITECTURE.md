@@ -1,0 +1,76 @@
+### 3.1 Gambaran umum
+
+```text
+Mesin Absen ──HTTP (ADMS)──► IclockController ──► AdmsService ──► raw_logs
+                                                        │
+                                    calculation_queue (employee_id, work_date)
+                                                        │  spark attendance:calculate (cron, tiap menit)
+                                                        ▼
+   schedules + shifts + holidays + employee_exceptions ──► DayContextBuilder
+                                                        │
+                                                        ▼
+                     PunchResolver ──► AttendanceCalculator ──► attendance_daily
+                                                                        │
+                   Raw Data ◄── raw_logs            Attendance Report ◄┤
+                                                       Summary Report ◄──┘
+```
+
+Prinsip: endpoint ADMS hanya menyimpan data dan membalas cepat; semua perhitungan berjalan asinkron lewat antrian berbasis database (tanpa Redis).
+
+### 3.2 Layer dan aturan dependensi
+
+| Layer              | Folder                           | Tanggung jawab                                                                  | Boleh bergantung pada     |
+| ------------------ | -------------------------------- | ------------------------------------------------------------------------------- | ------------------------- |
+| Controller         | `app/Controllers`                | Terima request, validasi input, panggil Service, kembalikan view/response       | Service                   |
+| Service            | `app/Services`                   | Use-case dan orkestrasi (transaksi, antrian, audit)                             | Repository, Domain, Model |
+| Domain             | `app/Domain`                     | Aturan bisnis murni (PHP biasa, **tanpa dependensi CI4/DB**)                    | Hanya PHP standar         |
+| Repository / Model | `app/Repositories`, `app/Models` | Akses data; Model untuk CRUD sederhana, Repository untuk query kompleks/laporan | Database                  |
+
+Aliran dependensi searah: Controller → Service → (Domain, Repository). Domain tidak boleh meng-import kelas CI4. Ini membuat kalkulasi bisa dites tanpa database.
+
+### 3.3 Struktur folder
+
+```text
+absensi/
+├── AGENTS.md
+├── docs/                         # semua dokumen paket ini + DECISIONS.md
+├── app/
+│   ├── Commands/                 # spark: AttendanceCalculate, AttendanceNightly, ScheduleGenerate, AdmsPrune
+│   ├── Config/                   # Routes, Filters, Services (+ Attendance.php: default Policy)
+│   ├── Controllers/
+│   │   ├── Adms/IclockController.php
+│   │   ├── Master/               # Department, Employee, Holiday, Shift, Exception
+│   │   ├── Process/              # Schedule, Calculate
+│   │   └── Report/               # RawData, Attendance, Summary
+│   ├── Domain/Attendance/        # Enum, value object, PunchResolver, AttendanceCalculator
+│   ├── Filters/                  # AuthFilter, RoleFilter, AdmsDeviceFilter
+│   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder
+│   ├── Models/
+│   ├── Repositories/
+│   ├── Services/                 # AdmsService, ScheduleService, CalculationService, ReportService
+│   ├── Views/
+│   └── Database/{Migrations,Seeds}
+├── tests/{unit,feature,_support/adms}
+└── writable/
+```
+
+### 3.4 Pemrosesan asinkron dan deployment
+
+**Antrian kalkulasi.** Tabel `calculation_queue` berisi pasangan unik (`employee_id`, `work_date`). Siapa pun yang mengubah data yang memengaruhi hasil (log baru, jadwal, libur, exception, shift) cukup memanggil `CalculationService::enqueue()`, yang melakukan upsert sehingga pasangan yang sama tidak menumpuk. Worker `php spark attendance:calculate` mengambil satu batch (mis. 200 pasangan), menghitung, menulis `attendance_daily`, lalu menghapus pasangan dari antrian. Worker harus idempoten dan aman dijalankan bersamaan (gunakan `SELECT ... FOR UPDATE SKIP LOCKED` pada MySQL 8 saat mengambil batch).
+
+**Cron (Ubuntu).** Jalankan sebagai user web server:
+
+```text
+* * * * *  cd /var/www/absensi && php spark attendance:calculate >> writable/logs/cron.log 2>&1
+10 0 * * * cd /var/www/absensi && php spark attendance:nightly  >> writable/logs/cron.log 2>&1
+30 3 * * 0 cd /var/www/absensi && php spark adms:prune          >> writable/logs/cron.log 2>&1
+```
+
+- `attendance:nightly`: meng-enqueue seluruh pegawai aktif untuk H-1 dan hari ini (menangkap ALPHA dan log yang terlambat sinkron).
+- `adms:prune`: menghapus `adms_request_logs` yang lebih tua dari 14 hari.
+
+**Apache.** `DocumentRoot` mengarah ke `.../absensi/public`; folder `app`, `writable`, `.env`, dan `vendor` tidak boleh terjangkau dari web. Aktifkan HTTPS untuk aplikasi web. Endpoint ADMS umumnya HTTP polos dari mesin: batasi akses `/iclock/*` ke IP mesin (firewall atau `Require ip`) atau lewat VPN.
+
+**Cadangan.** `mysqldump --single-transaction` harian ke lokasi di luar server aplikasi; uji restore secara berkala.
+
+---
