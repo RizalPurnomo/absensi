@@ -160,7 +160,11 @@ class Database extends Config
     //    ];
 
     /**
-     * This database connection is used when running PHPUnit database tests.
+     * Koneksi database yang dipakai saat PHPUnit dijalankan.
+     *
+     * Nilai di sini adalah default lokal; kredensial sebenarnya diambil dari
+     * `.env` lewat kunci `database.tests.*`. Database uji harus terpisah dari
+     * database aplikasi agar data produksi tidak tersentuh (AGENTS.md §1.6).
      *
      * @var array<string, mixed>
      */
@@ -169,13 +173,13 @@ class Database extends Config
         'hostname'    => '127.0.0.1',
         'username'    => '',
         'password'    => '',
-        'database'    => ':memory:',
-        'DBDriver'    => 'SQLite3',
-        'DBPrefix'    => 'db_',  // Needed to ensure we're working correctly with prefixes live. DO NOT REMOVE FOR CI DEVS
+        'database'    => 'absensi_test',
+        'DBDriver'    => 'MySQLi',
+        'DBPrefix'    => '',
         'pConnect'    => false,
         'DBDebug'     => true,
-        'charset'     => 'utf8',
-        'DBCollat'    => '',
+        'charset'     => 'utf8mb4',
+        'DBCollat'    => 'utf8mb4_general_ci',
         'swapPre'     => '',
         'encrypt'     => false,
         'compress'    => false,
