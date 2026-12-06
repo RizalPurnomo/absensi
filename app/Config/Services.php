@@ -7,6 +7,7 @@ namespace Config;
 use App\Models\UserModel;
 use App\Services\AuthService;
 use App\Services\LoginAttemptLimiter;
+use App\Services\NavigationService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -42,5 +43,21 @@ class Services extends BaseService
             new LoginAttemptLimiter(self::cache()),
             self::session(),
         );
+    }
+
+    /**
+     * Membuat layanan menu navigasi sesuai role pengguna.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return NavigationService layanan penyusun menu
+     */
+    public static function navigation(bool $getShared = true): NavigationService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('navigation');
+        }
+
+        return new NavigationService();
     }
 }

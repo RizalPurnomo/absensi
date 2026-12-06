@@ -40,6 +40,7 @@ final class RoleFilterTest extends CIUnitTestCase
 
         $result->assertStatus(403);
         $result->assertSee('Akses ditolak');
+        $result->assertSee('Absensi PKC Matraman');
     }
 
     /**

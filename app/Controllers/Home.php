@@ -7,15 +7,15 @@ namespace App\Controllers;
 use Config\Services;
 
 /**
- * Menampilkan halaman awal setelah pengguna berhasil login.
+ * Menampilkan halaman dashboard setelah pengguna berhasil login.
  *
- * Halaman ini sementara hanya menampilkan identitas pengguna dan tombol keluar.
- * Layout dan dashboard lengkap dibangun pada T-004.
+ * Halaman ini memakai layout utama dan menu sesuai role. Kartu ringkasan
+ * kehadiran baru diisi pada T-029.
  */
 final class Home extends BaseController
 {
     /**
-     * Menampilkan halaman dashboard sementara.
+     * Menampilkan halaman dashboard.
      *
      * @return string HTML halaman awal
      */

@@ -5,7 +5,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 - [x] **T-001 Bootstrap proyek.** Acuan: AGENTS §1.2, ARCHITECTURE §3.3. Buat proyek CI4, set timezone `Asia/Jakarta`, struktur folder §3.3 (folder kosong diberi `.gitkeep`), `.env.example`, script Composer (`test`, `analyse`, `fix`), konfigurasi PHPStan level 6 dan PHP-CS-Fixer PSR-12, serta `docs/DECISIONS.md`. _Acceptance:_ ketiga script berjalan (boleh 0 tes); halaman awal tampil; `.env` ada di `.gitignore`; versi PHP sesuai server.
 - [x] **T-002 Migration dan seeder.** Acuan: DATABASE (seluruh bagian). Buat migration sesuai urutan dan seeder awal. _Acceptance:_ `migrate` dan `migrate:rollback` sukses di database kosong; seeder mengisi `exception_types`, `settings`, dan admin; tes memverifikasi unique key `raw_logs` dan `schedules`.
 - [x] **T-003 Autentikasi dan RBAC.** Login/logout, `AuthFilter`, `RoleFilter`, pembatasan percobaan login (5 kali/15 menit), ganti password wajib untuk admin awal. _Acceptance:_ akses tanpa login diarahkan ke login; role tak berhak mendapat 403; ada tes filter.
-- [ ] **T-004 Layout dasar UI.** Template Bootstrap 5 (menu sesuai UI_REPORTS §7.1), flash message, komponen tabel dan paginasi, helper format tanggal/durasi. _Acceptance:_ semua halaman memakai layout yang sama; menu tampil sesuai role.
+- [x] **T-004 Layout dasar UI.** Template Bootstrap 5 (menu sesuai UI_REPORTS §7.1), flash message, komponen tabel dan paginasi, helper format tanggal/durasi. _Acceptance:_ semua halaman memakai layout yang sama; menu tampil sesuai role.
 
 ### Fase 1 — Device dan ADMS
 

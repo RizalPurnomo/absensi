@@ -1,0 +1,52 @@
+/**
+ * Gaya tambahan aplikasi absensi.
+ *
+ * Bootstrap 5 dimuat dari CDN; file ini hanya menangani token dan tata letak
+ * yang khas aplikasi agar tidak ada style inline yang tersebar di view.
+ */
+
+:root {
+    --app-navbar-height: 3.5rem;
+}
+
+body {
+    min-height: 100vh;
+}
+
+.app-sidebar {
+    min-height: calc(100vh - var(--app-navbar-height));
+}
+
+.app-sidebar .nav-link {
+    color: var(--bs-body-color);
+    border-radius: 0.5rem;
+}
+
+.app-sidebar .nav-link:hover,
+.app-sidebar .nav-link:focus-visible {
+    background-color: var(--bs-tertiary-bg);
+    color: var(--bs-emphasis-color);
+}
+
+.app-sidebar .nav-link.active {
+    background-color: var(--bs-primary);
+    color: #fff;
+}
+
+.app-narrow {
+    max-width: 40rem;
+    margin-inline: auto;
+}
+
+@media (min-width: 768px) {
+    .app-sidebar {
+        position: sticky;
+        top: var(--app-navbar-height);
+        align-self: flex-start;
+    }
+
+    .app-sidebar-inner {
+        max-height: calc(100vh - var(--app-navbar-height));
+        overflow-y: auto;
+    }
+}
