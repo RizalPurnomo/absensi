@@ -17,15 +17,14 @@ final class HomePageTest extends CIUnitTestCase
     use FeatureTestTrait;
 
     /**
-     * Memastikan route `/` merespons HTTP 200 dan menampilkan halaman sambutan.
+     * Memastikan route `/` mengalihkan pengguna anonim ke halaman login.
      *
-     * Contoh: GET / => 200 dengan teks "Welcome to CodeIgniter".
+     * Acceptance T-003: akses tanpa login diarahkan ke login.
      */
-    public function testHomePageRendersSuccessfully(): void
+    public function testHomePageRedirectsGuestsToLogin(): void
     {
         $result = $this->get('/');
 
-        $result->assertStatus(200);
-        $result->assertSee('Welcome to CodeIgniter');
+        $result->assertRedirectTo('/login');
     }
 }

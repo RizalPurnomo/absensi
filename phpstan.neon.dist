@@ -16,4 +16,5 @@ parameters:
         - phpstan-bootstrap.php
     scanFiles:
         - vendor/codeigniter4/framework/system/Common.php
+        - vendor/codeigniter4/framework/system/Helpers/url_helper.php
     tmpDir: build/phpstan

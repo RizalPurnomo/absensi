@@ -77,6 +77,7 @@ final class InitialSeederTest extends CIUnitTestCase
 
         self::assertSame('admin', $admin['role']);
         self::assertSame(1, (int) $admin['is_active']);
+        self::assertSame(1, (int) $admin['must_change_password']);
         self::assertNotSame(self::ADMIN_PASSWORD, $admin['password_hash']);
         self::assertTrue(password_verify(self::ADMIN_PASSWORD, (string) $admin['password_hash']));
     }

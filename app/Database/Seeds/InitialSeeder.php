@@ -189,15 +189,16 @@ final class InitialSeeder extends Seeder
         }
 
         $this->db->table('users')->insert([
-            'username'      => $username,
-            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-            'name'          => 'Administrator',
-            'role'          => 'admin',
-            'department_id' => null,
-            'is_active'     => 1,
-            'last_login_at' => null,
-            'created_at'    => $now,
-            'updated_at'    => null,
+            'username'             => $username,
+            'password_hash'        => password_hash($password, PASSWORD_DEFAULT),
+            'must_change_password' => 1,
+            'name'                 => 'Administrator',
+            'role'                 => 'admin',
+            'department_id'        => null,
+            'is_active'            => 1,
+            'last_login_at'        => null,
+            'created_at'           => $now,
+            'updated_at'           => null,
         ]);
     }
 

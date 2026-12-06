@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Config;
 
+use App\Models\UserModel;
+use App\Services\AuthService;
+use App\Services\LoginAttemptLimiter;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -21,14 +24,23 @@ use CodeIgniter\Config\BaseService;
  */
 class Services extends BaseService
 {
-    /*
-     * public static function example($getShared = true)
-     * {
-     *     if ($getShared) {
-     *         return static::getSharedInstance('example');
-     *     }
+    /**
+     * Membuat layanan autentikasi yang dipakai Controller dan Filter.
      *
-     *     return new \CodeIgniter\Example();
-     * }
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return AuthService layanan autentikasi
      */
+    public static function auth(bool $getShared = true): AuthService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('auth');
+        }
+
+        return new AuthService(
+            new UserModel(),
+            new LoginAttemptLimiter(self::cache()),
+            self::session(),
+        );
+    }
 }
