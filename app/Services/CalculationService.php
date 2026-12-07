@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Repositories\CalculationQueueRepository;
+use DateTimeImmutable;
+
+/**
+ * Mengelola antrian kalkulasi kehadiran.
+ *
+ * Layer: Service. Saat ini hanya menyediakan operasi `enqueue`; worker
+ * `attendance:calculate` ditambahkan pada task T-020. Semua pemanggil cukup
+ * memakai service ini agar penulisan antrian tetap terpusat dan idempoten.
+ *
+ * Aturan bisnis: docs/BUSINESS_RULES.md §5 dan docs/ARCHITECTURE.md §3.4.
+ */
+final class CalculationService
+{
+    /** Alasan antrian saat pasangan berasal dari log tap mesin. */
+    public const REASON_RAW_LOG = 'raw_log';
+
+    /**
+     * @param CalculationQueueRepository $queue akses data antrian kalkulasi
+     */
+    public function __construct(private readonly CalculationQueueRepository $queue)
+    {
+    }
+
+    /**
+     * Menambahkan beberapa pasangan pegawai-tanggal ke antrian.
+     *
+     * Pasangan yang sama dalam satu panggilan dideduplikasi terlebih dahulu;
+     * duplikat dengan antrian yang sudah ada diabaikan oleh unique key.
+     *
+     * @param list<array{employee_id: int, work_date: string}> $pairs pasangan yang akan diantrikan
+     * @param string                                           $reason alasan singkat perubahan
+     * @param DateTimeImmutable                                $now    waktu penambahan
+     *
+     * Contoh: dua tap pegawai 5 pada 2026-11-04 hanya menghasilkan satu baris.
+     */
+    public function enqueueMany(array $pairs, string $reason, DateTimeImmutable $now): void
+    {
+        if ($pairs === []) {
+            return;
+        }
+
+        $unique = [];
+
+        foreach ($pairs as $pair) {
+            $unique[$pair['employee_id'] . '|' . $pair['work_date']] = $pair;
+        }
+
+        $this->queue->enqueue(array_values($unique), $reason, $now);
+    }
+}

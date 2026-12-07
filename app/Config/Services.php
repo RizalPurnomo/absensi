@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace Config;
 
+use App\Libraries\Adms\AdmsParser;
+use App\Libraries\Adms\AdmsResponseBuilder;
 use App\Models\UserModel;
+use App\Repositories\AdmsRepository;
+use App\Repositories\CalculationQueueRepository;
+use App\Services\AdmsService;
 use App\Services\AuthService;
+use App\Services\CalculationService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use CodeIgniter\Config\BaseService;
@@ -59,5 +65,28 @@ class Services extends BaseService
         }
 
         return new NavigationService();
+    }
+
+    /**
+     * Membuat layanan endpoint ADMS.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return AdmsService layanan pemroses request mesin absensi
+     */
+    public static function admsService(bool $getShared = true): AdmsService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('admsService');
+        }
+
+        $connection = db_connect();
+
+        return new AdmsService(
+            new AdmsRepository($connection),
+            new AdmsParser(),
+            new AdmsResponseBuilder(),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
     }
 }

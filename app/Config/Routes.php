@@ -12,6 +12,17 @@ use CodeIgniter\Router\RouteCollection;
  *
  * @var RouteCollection $routes
  */
+/**
+ * Endpoint mesin absensi. Tidak memakai login dan CSRF (ADMS_PROTOCOL §5.2),
+ * tetapi dilindungi AdmsDeviceFilter (IP, serial number, dan rate limit).
+ */
+$routes->group('iclock', ['filter' => 'adms'], static function (RouteCollection $routes): void {
+    $routes->get('cdata', 'Adms\IclockController::cdata');
+    $routes->post('cdata', 'Adms\IclockController::cdata');
+    $routes->get('getrequest', 'Adms\IclockController::getRequest');
+    $routes->post('devicecmd', 'Adms\IclockController::deviceCmd');
+});
+
 $routes->get('login', 'AuthController::showLogin');
 $routes->post('login', 'AuthController::login');
 

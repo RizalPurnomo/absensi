@@ -10,7 +10,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 ### Fase 1 — Device dan ADMS
 
 - [x] **T-005 AdmsParser dan AdmsResponseBuilder.** Acuan: ADMS §5.4, REFERENCE_CODE. Class murni dengan tes berbasis fixture. _Acceptance:_ kasus valid, baris rusak, tanggal tidak valid (2026-02-31), baris kosong, serta pemisah baris CRLF dan LF lulus.
-- [ ] **T-006 Endpoint ADMS.** Acuan: ADMS §5.2–§5.6. Controller tipis, `AdmsService`, `AdmsDeviceFilter`, pengecualian CSRF untuk `iclock/*`. _Acceptance:_ seluruh skenario §5.7 lulus; setiap request tercatat di `adms_request_logs`; push ulang tidak menambah baris `raw_logs`.
+- [x] **T-006 Endpoint ADMS.** Acuan: ADMS §5.2–§5.6. Controller tipis, `AdmsService`, `AdmsDeviceFilter`, pengecualian CSRF untuk `iclock/*`. _Acceptance:_ seluruh skenario §5.7 lulus; setiap request tercatat di `adms_request_logs`; push ulang tidak menambah baris `raw_logs`.
 - [ ] **T-007 Manajemen device (UI).** List, detail, aktifkan/nonaktifkan, status online, antrian perintah (reboot, tarik ulang log). _Acceptance:_ aktivasi device `pending` meng-enqueue `raw_logs` yang belum diproses; perintah muncul pada `getrequest` berikutnya.
 - [ ] **T-008 Pemetaan PIN.** Halaman PIN belum terdaftar (dari `raw_logs.employee_id IS NULL`, dikelompokkan per PIN) dengan aksi menghubungkan ke pegawai: isi `employee_id` pada log lama dan enqueue. _Acceptance:_ tes pemetaan massal; log lama ikut terpetakan.
 
