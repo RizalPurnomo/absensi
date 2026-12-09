@@ -6,12 +6,15 @@ namespace Config;
 
 use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
+use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
 use App\Repositories\CalculationQueueRepository;
+use App\Repositories\DeviceRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
+use App\Services\DeviceService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use CodeIgniter\Config\BaseService;
@@ -87,6 +90,28 @@ class Services extends BaseService
             new AdmsParser(),
             new AdmsResponseBuilder(),
             new CalculationService(new CalculationQueueRepository($connection)),
+        );
+    }
+
+    /**
+     * Membuat layanan manajemen device untuk halaman admin.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return DeviceService layanan daftar, detail, dan antrian perintah device
+     */
+    public static function deviceService(bool $getShared = true): DeviceService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('deviceService');
+        }
+
+        $connection = db_connect();
+
+        return new DeviceService(
+            new DeviceRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+            new DevicePresence(),
         );
     }
 }

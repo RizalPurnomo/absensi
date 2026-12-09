@@ -33,3 +33,15 @@ $routes->post('change-password', 'AuthController::changePassword', ['filter' => 
 $routes->group('', ['filter' => 'auth'], static function (RouteCollection $routes): void {
     $routes->get('/', 'Home::index');
 });
+
+/**
+ * Manajemen device hanya untuk admin (UI_REPORTS §7.1).
+ */
+$routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'DeviceController::index');
+    $routes->get('(:num)', 'DeviceController::show/$1');
+    $routes->post('(:num)/activate', 'DeviceController::activate/$1');
+    $routes->post('(:num)/deactivate', 'DeviceController::deactivate/$1');
+    $routes->post('(:num)/reboot', 'DeviceController::reboot/$1');
+    $routes->post('(:num)/pull-logs', 'DeviceController::pullLogs/$1');
+});

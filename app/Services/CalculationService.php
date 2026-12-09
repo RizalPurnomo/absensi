@@ -21,6 +21,9 @@ final class CalculationService
     /** Alasan antrian saat pasangan berasal dari log tap mesin. */
     public const REASON_RAW_LOG = 'raw_log';
 
+    /** Alasan antrian saat device yang semula nonaktif diaktifkan admin. */
+    public const REASON_DEVICE_ACTIVATION = 'device_activation';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */
