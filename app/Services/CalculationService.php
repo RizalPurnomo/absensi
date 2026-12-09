@@ -24,6 +24,9 @@ final class CalculationService
     /** Alasan antrian saat device yang semula nonaktif diaktifkan admin. */
     public const REASON_DEVICE_ACTIVATION = 'device_activation';
 
+    /** Alasan antrian saat PIN mesin dihubungkan ke pegawai. */
+    public const REASON_PIN_MAPPING = 'pin_mapping';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */

@@ -11,12 +11,14 @@ use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\DeviceRepository;
+use App\Repositories\PinMappingRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
 use App\Services\DeviceService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
+use App\Services\PinMappingService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -112,6 +114,27 @@ class Services extends BaseService
             new DeviceRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
             new DevicePresence(),
+        );
+    }
+
+    /**
+     * Membuat layanan pemetaan PIN mesin ke pegawai.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return PinMappingService layanan daftar PIN dan pemetaan log lama
+     */
+    public static function pinMappingService(bool $getShared = true): PinMappingService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('pinMappingService');
+        }
+
+        $connection = db_connect();
+
+        return new PinMappingService(
+            new PinMappingRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
         );
     }
 }

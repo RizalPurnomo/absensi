@@ -39,6 +39,8 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
  */
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
+    $routes->get('unmapped-pins', 'PinMappingController::index');
+    $routes->post('unmapped-pins/map', 'PinMappingController::map');
     $routes->get('(:num)', 'DeviceController::show/$1');
     $routes->post('(:num)/activate', 'DeviceController::activate/$1');
     $routes->post('(:num)/deactivate', 'DeviceController::deactivate/$1');

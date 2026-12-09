@@ -60,6 +60,10 @@ $rows = array_map(
 
 <?= $this->section('title') ?>Device<?= $this->endSection() ?>
 
+<?= $this->section('page_actions') ?>
+<a class="btn btn-outline-primary btn-sm" href="<?= site_url('devices/unmapped-pins') ?>">PIN belum terdaftar</a>
+<?= $this->endSection() ?>
+
 <?= $this->section('content') ?>
 <div class="card shadow-sm mb-3">
     <div class="card-body">
