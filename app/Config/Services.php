@@ -10,11 +10,13 @@ use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
 use App\Repositories\CalculationQueueRepository;
+use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
 use App\Repositories\PinMappingRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
+use App\Services\DepartmentService;
 use App\Services\DeviceService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
@@ -136,5 +138,21 @@ class Services extends BaseService
             new PinMappingRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );
+    }
+
+    /**
+     * Membuat layanan master departemen.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return DepartmentService layanan daftar, simpan, dan hapus departemen
+     */
+    public static function departmentService(bool $getShared = true): DepartmentService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('departmentService');
+        }
+
+        return new DepartmentService(new DepartmentRepository(db_connect()));
     }
 }

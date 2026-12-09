@@ -35,6 +35,18 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
 });
 
 /**
+ * Master departemen untuk admin dan HR (UI_REPORTS §7.1).
+ */
+$routes->group('departments', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'Master\DepartmentController::index');
+    $routes->get('new', 'Master\DepartmentController::new');
+    $routes->post('/', 'Master\DepartmentController::create');
+    $routes->get('(:num)/edit', 'Master\DepartmentController::edit/$1');
+    $routes->post('(:num)', 'Master\DepartmentController::update/$1');
+    $routes->post('(:num)/delete', 'Master\DepartmentController::delete/$1');
+});
+
+/**
  * Manajemen device hanya untuk admin (UI_REPORTS §7.1).
  */
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
