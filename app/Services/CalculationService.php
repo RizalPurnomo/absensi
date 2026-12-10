@@ -33,6 +33,9 @@ final class CalculationService
     /** Alasan antrian saat konfigurasi shift berubah. */
     public const REASON_SHIFT = 'shift';
 
+    /** Alasan antrian saat status exception pegawai berubah. */
+    public const REASON_EXCEPTION = 'exception';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */

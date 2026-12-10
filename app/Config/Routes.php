@@ -90,6 +90,38 @@ $routes->group('shifts', ['filter' => ['auth', 'role:admin,hr']], static functio
 /**
  * Manajemen device hanya untuk admin (UI_REPORTS §7.1).
  */
+/**
+ * Master jenis exception untuk admin dan HR (UI_REPORTS §7.1).
+ *
+ * Diletakkan sebagai sub-path halaman exception agar pengelolaan jenis tetap
+ * berada dalam satu area menu.
+ */
+$routes->group('exceptions/types', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'Master\ExceptionTypeController::index');
+    $routes->get('new', 'Master\ExceptionTypeController::new');
+    $routes->post('/', 'Master\ExceptionTypeController::create');
+    $routes->get('(:num)/edit', 'Master\ExceptionTypeController::edit/$1');
+    $routes->post('(:num)', 'Master\ExceptionTypeController::update/$1');
+    $routes->post('(:num)/delete', 'Master\ExceptionTypeController::delete/$1');
+    $routes->post('(:num)/deactivate', 'Master\ExceptionTypeController::deactivate/$1');
+    $routes->post('(:num)/activate', 'Master\ExceptionTypeController::activate/$1');
+});
+
+/**
+ * Pengajuan dan approval exception untuk admin, HR, dan supervisor departemen
+ * sendiri (UI_REPORTS §7.1).
+ */
+$routes->group('exceptions', ['filter' => ['auth', 'role:admin,hr,supervisor']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'ExceptionController::index');
+    $routes->get('new', 'ExceptionController::new');
+    $routes->post('/', 'ExceptionController::create');
+    $routes->get('(:num)/edit', 'ExceptionController::edit/$1');
+    $routes->post('(:num)', 'ExceptionController::update/$1');
+    $routes->post('(:num)/approve', 'ExceptionController::approve/$1');
+    $routes->post('(:num)/reject', 'ExceptionController::reject/$1');
+    $routes->post('(:num)/delete', 'ExceptionController::delete/$1');
+});
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

@@ -12,7 +12,9 @@ use App\Repositories\AdmsRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
+use App\Repositories\EmployeeExceptionRepository;
 use App\Repositories\EmployeeRepository;
+use App\Repositories\ExceptionTypeRepository;
 use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
 use App\Repositories\ShiftRepository;
@@ -21,7 +23,9 @@ use App\Services\AuthService;
 use App\Services\CalculationService;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
+use App\Services\EmployeeExceptionService;
 use App\Services\EmployeeService;
+use App\Services\ExceptionTypeService;
 use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
@@ -216,6 +220,43 @@ class Services extends BaseService
 
         return new ShiftService(
             new ShiftRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
+    }
+
+    /**
+     * Membuat layanan master jenis exception.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ExceptionTypeService layanan daftar, simpan, status, dan hapus jenis
+     */
+    public static function exceptionTypeService(bool $getShared = true): ExceptionTypeService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('exceptionTypeService');
+        }
+
+        return new ExceptionTypeService(new ExceptionTypeRepository(db_connect()));
+    }
+
+    /**
+     * Membuat layanan pengajuan exception dan pemicu hitung ulang.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return EmployeeExceptionService layanan daftar, simpan, approval, dan hapus pengajuan
+     */
+    public static function employeeExceptionService(bool $getShared = true): EmployeeExceptionService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('employeeExceptionService');
+        }
+
+        $connection = db_connect();
+
+        return new EmployeeExceptionService(
+            new EmployeeExceptionRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );
     }
