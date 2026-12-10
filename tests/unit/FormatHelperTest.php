@@ -50,7 +50,10 @@ final class FormatHelperTest extends CIUnitTestCase
     public function testFormatsTime(): void
     {
         self::assertSame('14:05', format_time('2026-12-06 14:05:09'));
+        self::assertSame('08:00', format_time('08:00:00'));
+        self::assertSame('08:00', format_time('08:00'));
         self::assertSame('-', format_time(null));
+        self::assertSame('-', format_time('25:00'));
     }
 
     /**

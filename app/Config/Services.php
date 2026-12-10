@@ -15,6 +15,7 @@ use App\Repositories\DeviceRepository;
 use App\Repositories\EmployeeRepository;
 use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
+use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
@@ -25,6 +26,7 @@ use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
+use App\Services\ShiftService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -193,6 +195,27 @@ class Services extends BaseService
 
         return new HolidayService(
             new HolidayRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
+    }
+
+    /**
+     * Membuat layanan shift kerja dan pemicu hitung ulang.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ShiftService layanan daftar, simpan, status, dan hapus shift
+     */
+    public static function shiftService(bool $getShared = true): ShiftService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('shiftService');
+        }
+
+        $connection = db_connect();
+
+        return new ShiftService(
+            new ShiftRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );
     }

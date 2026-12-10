@@ -37,20 +37,59 @@ if (! function_exists('format_time')) {
     /**
      * Memformat waktu menjadi tampilan jam dan menit.
      *
-     * Menerima format database yang sama dengan `format_date()`.
+     * Menerima format tanggal-waktu seperti `format_date()`, serta nilai
+     * `TIME` MySQL (`H:i:s` atau `H:i`) yang dipakai tabel shift.
      *
      * @param string|null $value  nilai waktu dari database
      * @param string      $format format keluaran sesuai `DateTimeImmutable::format()`
      *
      * @return string waktu terformat, atau "-" bila nilai kosong/tidak valid
      *
-     * Contoh: format_time('2026-12-06 14:05:09') => "14:05".
+     * Contoh: format_time('2026-12-06 14:05:09') => "14:05";
+     * format_time('08:00:00') => "08:00".
      */
     function format_time(?string $value, string $format = 'H:i'): string
     {
-        $date = format_parse_datetime($value);
+        $date = format_parse_datetime($value) ?? format_parse_clock($value);
 
         return $date instanceof DateTimeImmutable ? $date->format($format) : '-';
+    }
+}
+
+if (! function_exists('format_parse_clock')) {
+    /**
+     * Mengurai nilai jam saja (`H:i:s` atau `H:i`) secara ketat.
+     *
+     * Dipakai `format_time()` untuk kolom `TIME` MySQL sehingga nilai seperti
+     * `25:00` atau `08:60` tidak ditampilkan sebagai jam lain.
+     *
+     * @param string|null $value nilai jam dari database
+     *
+     * @return DateTimeImmutable|null objek waktu pada tanggal acuan, atau null bila tidak valid
+     */
+    function format_parse_clock(?string $value): ?DateTimeImmutable
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        $formats = ['!H:i:s', '!H:i'];
+
+        foreach ($formats as $format) {
+            $time = DateTimeImmutable::createFromFormat($format, $value);
+
+            if ($time instanceof DateTimeImmutable && $time->format(substr($format, 1)) === $value) {
+                return $time;
+            }
+        }
+
+        return null;
     }
 }
 

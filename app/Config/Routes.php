@@ -74,6 +74,20 @@ $routes->group('holidays', ['filter' => ['auth', 'role:admin,hr']], static funct
 });
 
 /**
+ * Shift kerja untuk admin dan HR (UI_REPORTS §7.1).
+ */
+$routes->group('shifts', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'Master\ShiftController::index');
+    $routes->get('new', 'Master\ShiftController::new');
+    $routes->post('/', 'Master\ShiftController::create');
+    $routes->get('(:num)/edit', 'Master\ShiftController::edit/$1');
+    $routes->post('(:num)', 'Master\ShiftController::update/$1');
+    $routes->post('(:num)/delete', 'Master\ShiftController::delete/$1');
+    $routes->post('(:num)/deactivate', 'Master\ShiftController::deactivate/$1');
+    $routes->post('(:num)/activate', 'Master\ShiftController::activate/$1');
+});
+
+/**
  * Manajemen device hanya untuk admin (UI_REPORTS §7.1).
  */
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {

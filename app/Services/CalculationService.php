@@ -30,6 +30,9 @@ final class CalculationService
     /** Alasan antrian saat kalender libur berubah. */
     public const REASON_HOLIDAY = 'holiday';
 
+    /** Alasan antrian saat konfigurasi shift berubah. */
+    public const REASON_SHIFT = 'shift';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */
