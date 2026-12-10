@@ -62,6 +62,18 @@ $routes->group('employees', ['filter' => ['auth', 'role:admin,hr']], static func
 });
 
 /**
+ * Kalender libur untuk admin dan HR (UI_REPORTS §7.1).
+ */
+$routes->group('holidays', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'Master\HolidayController::index');
+    $routes->get('new', 'Master\HolidayController::new');
+    $routes->post('/', 'Master\HolidayController::create');
+    $routes->get('(:num)/edit', 'Master\HolidayController::edit/$1');
+    $routes->post('(:num)', 'Master\HolidayController::update/$1');
+    $routes->post('(:num)/delete', 'Master\HolidayController::delete/$1');
+});
+
+/**
  * Manajemen device hanya untuk admin (UI_REPORTS §7.1).
  */
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {

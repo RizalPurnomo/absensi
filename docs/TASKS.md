@@ -18,7 +18,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 
 - [x] **T-009 Departemen.** CRUD hierarki dan validasi hapus (FR-MD-1). _Acceptance:_ tidak bisa dihapus bila punya pegawai/sub-departemen; parent melingkar ditolak.
 - [x] **T-010 Pegawai.** CRUD, nonaktifkan, impor CSV (kolom: `employee_no, pin, nik, name, department_code, position, join_date`). _Acceptance:_ PIN dan nomor pegawai unik; impor melaporkan baris invalid per baris tanpa menggagalkan baris valid.
-- [ ] **T-011 Kalender libur.** CRUD; berlaku semua atau satu departemen. _Acceptance:_ tidak ada duplikat (tanggal + lingkup); perubahan meng-enqueue pegawai terdampak untuk tanggal itu.
+- [x] **T-011 Kalender libur.** CRUD; berlaku semua atau satu departemen. _Acceptance:_ tidak ada duplikat (tanggal + lingkup); perubahan meng-enqueue pegawai terdampak untuk tanggal itu.
 - [ ] **T-012 Shift.** CRUD sesuai tabel `shifts`. Validasi: jam pulang ≤ jam masuk hanya sah bila `is_overnight = 1`; istirahat harus berada di dalam rentang shift. _Acceptance:_ tes validasi; shift yang dipakai tidak dapat dihapus, hanya dinonaktifkan.
 - [ ] **T-013 Exception.** Master jenis, pengajuan, approval; validasi tumpang tindih; parsial hanya untuk satu hari. _Acceptance:_ approval meng-enqueue hari terdampak; supervisor hanya melihat departemennya.
 

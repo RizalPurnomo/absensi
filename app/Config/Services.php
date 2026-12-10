@@ -13,6 +13,7 @@ use App\Repositories\CalculationQueueRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
 use App\Repositories\EmployeeRepository;
+use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
@@ -20,6 +21,7 @@ use App\Services\CalculationService;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
 use App\Services\EmployeeService;
+use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
@@ -172,5 +174,26 @@ class Services extends BaseService
         }
 
         return new EmployeeService(new EmployeeRepository(db_connect()));
+    }
+
+    /**
+     * Membuat layanan kalender libur dan pemicu hitung ulang.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return HolidayService layanan daftar, simpan, hapus, dan antrian libur
+     */
+    public static function holidayService(bool $getShared = true): HolidayService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('holidayService');
+        }
+
+        $connection = db_connect();
+
+        return new HolidayService(
+            new HolidayRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
     }
 }

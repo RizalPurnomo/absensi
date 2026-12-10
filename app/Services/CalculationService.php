@@ -27,6 +27,9 @@ final class CalculationService
     /** Alasan antrian saat PIN mesin dihubungkan ke pegawai. */
     public const REASON_PIN_MAPPING = 'pin_mapping';
 
+    /** Alasan antrian saat kalender libur berubah. */
+    public const REASON_HOLIDAY = 'holiday';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */
