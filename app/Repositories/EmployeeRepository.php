@@ -1,0 +1,266 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use CodeIgniter\Database\BaseBuilder;
+use CodeIgniter\Database\BaseConnection;
+
+/**
+ * Akses data pegawai beserta relasi departemennya.
+ *
+ * Layer: Repository. Seluruh query memakai Query Builder ter-bind. Service di
+ * atasnya mengurus keunikan nomor pegawai/PIN, validasi departemen, status,
+ * dan impor CSV.
+ *
+ * Aturan bisnis: docs/PRD.md FR-MD-2 dan docs/DATABASE.md.
+ */
+final class EmployeeRepository
+{
+    /**
+     * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
+     */
+    public function __construct(private readonly BaseConnection $db)
+    {
+    }
+
+    /**
+     * Menghitung jumlah pegawai yang cocok dengan pencarian dan filter.
+     *
+     * @param string $search       kata kunci nomor pegawai, PIN, NIK, atau nama
+     * @param string $status       `active`, `inactive`, atau string kosong untuk semua
+     * @param int    $departmentId ID departemen, atau 0 untuk semua
+     *
+     * @return int jumlah pegawai
+     */
+    public function countAll(string $search, string $status, int $departmentId): int
+    {
+        $builder = $this->db->table('employees e')
+            ->join('departments d', 'd.id = e.department_id', 'left');
+        $this->applyFilters($builder, $search, $status, $departmentId);
+
+        return $builder->countAllResults();
+    }
+
+    /**
+     * Mengambil satu halaman pegawai beserta kode dan nama departemen.
+     *
+     * @param string $search       kata kunci, atau string kosong
+     * @param string $status       `active`, `inactive`, atau string kosong
+     * @param int    $departmentId ID departemen, atau 0 untuk semua
+     * @param int    $limit        jumlah baris maksimum
+     * @param int    $offset       jumlah baris yang dilewati
+     *
+     * @return list<array<string, mixed>> baris pegawai terurut berdasarkan nama
+     */
+    public function findPage(
+        string $search,
+        string $status,
+        int $departmentId,
+        int $limit,
+        int $offset,
+    ): array {
+        $builder = $this->db->table('employees e')
+            ->select(
+                'e.id, e.employee_no, e.pin, e.nik, e.name, e.department_id, '
+                . 'e.position, e.join_date, e.resign_date, e.status, '
+                . 'e.created_at, e.updated_at, d.code AS department_code, d.name AS department_name',
+                false,
+            )
+            ->join('departments d', 'd.id = e.department_id', 'left');
+
+        $this->applyFilters($builder, $search, $status, $departmentId);
+
+        $rows = $builder
+            ->orderBy('e.name', 'ASC')
+            ->orderBy('e.employee_no', 'ASC')
+            ->limit($limit, $offset)
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mencari satu pegawai berdasarkan ID.
+     *
+     * @param int $id ID pegawai
+     *
+     * @return array<string, mixed>|null baris pegawai, atau null bila tidak ada
+     */
+    public function findById(int $id): ?array
+    {
+        $row = $this->db->table('employees')
+            ->select(
+                'id, employee_no, pin, nik, name, department_id, position, '
+                . 'join_date, resign_date, status, created_at, updated_at',
+            )
+            ->where('id', $id)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Mengambil departemen untuk pilihan pada form pegawai.
+     *
+     * @return list<array<string, mixed>> baris `id`, `code`, `name` terurut nama
+     */
+    public function findDepartmentOptions(): array
+    {
+        $rows = $this->db->table('departments')
+            ->select('id, code, name')
+            ->orderBy('name', 'ASC')
+            ->orderBy('code', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Memeriksa keberadaan departemen.
+     *
+     * @param int $id ID departemen
+     *
+     * @return bool true bila departemen ada
+     */
+    public function departmentExists(int $id): bool
+    {
+        return $this->db->table('departments')->where('id', $id)->countAllResults() > 0;
+    }
+
+    /**
+     * Mencari ID departemen berdasarkan kode untuk impor CSV.
+     *
+     * @param string $code kode departemen
+     *
+     * @return int|null ID departemen, atau null bila kode tidak dikenal
+     */
+    public function findDepartmentIdByCode(string $code): ?int
+    {
+        $row = $this->db->table('departments')
+            ->select('id')
+            ->where('code', $code)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (int) $row['id'];
+    }
+
+    /**
+     * Memeriksa apakah nomor pegawai sudah dipakai.
+     *
+     * @param string   $employeeNo nomor pegawai yang diperiksa
+     * @param int|null $excludeId  ID pegawai yang sedang diubah, atau null
+     *
+     * @return bool true bila nomor sudah dipakai
+     */
+    public function employeeNoExists(string $employeeNo, ?int $excludeId = null): bool
+    {
+        $builder = $this->db->table('employees')->where('employee_no', $employeeNo);
+
+        if ($excludeId !== null) {
+            $builder->where('id !=', $excludeId);
+        }
+
+        return $builder->countAllResults() > 0;
+    }
+
+    /**
+     * Memeriksa apakah PIN sudah dipakai.
+     *
+     * @param string   $pin       PIN yang diperiksa
+     * @param int|null $excludeId ID pegawai yang sedang diubah, atau null
+     *
+     * @return bool true bila PIN sudah dipakai
+     */
+    public function pinExists(string $pin, ?int $excludeId = null): bool
+    {
+        $builder = $this->db->table('employees')->where('pin', $pin);
+
+        if ($excludeId !== null) {
+            $builder->where('id !=', $excludeId);
+        }
+
+        return $builder->countAllResults() > 0;
+    }
+
+    /**
+     * Menyimpan pegawai baru.
+     *
+     * @param array<string, mixed> $data kolom pegawai yang sudah tervalidasi
+     *
+     * @return int ID pegawai baru
+     */
+    public function insert(array $data): int
+    {
+        $this->db->table('employees')->insert($data);
+
+        return (int) $this->db->insertID();
+    }
+
+    /**
+     * Memperbarui satu pegawai.
+     *
+     * @param int                  $id   ID pegawai
+     * @param array<string, mixed> $data kolom yang diubah
+     */
+    public function update(int $id, array $data): void
+    {
+        $this->db->table('employees')->where('id', $id)->update($data);
+    }
+
+    /**
+     * Mengubah status aktif pegawai tanpa menghapus barisnya.
+     *
+     * @param int    $id        ID pegawai
+     * @param string $status    `active` atau `inactive`
+     * @param string $updatedAt waktu perubahan format `Y-m-d H:i:s`
+     */
+    public function setStatus(int $id, string $status, string $updatedAt): void
+    {
+        $this->db->table('employees')->where('id', $id)->update([
+            'status'     => $status,
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
+    /**
+     * Menambahkan filter pencarian, status, dan departemen pada query.
+     *
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder      query builder
+     * @param string                                    $search       kata kunci, atau string kosong
+     * @param string                                    $status       `active`, `inactive`, atau string kosong
+     * @param int                                       $departmentId ID departemen, atau 0 untuk semua
+     */
+    private function applyFilters(
+        BaseBuilder $builder,
+        string $search,
+        string $status,
+        int $departmentId,
+    ): void {
+        $keyword = trim($search);
+
+        if ($keyword !== '') {
+            $builder->groupStart()
+                ->like('e.employee_no', $keyword)
+                ->orLike('e.pin', $keyword)
+                ->orLike('e.nik', $keyword)
+                ->orLike('e.name', $keyword)
+                ->orLike('d.code', $keyword)
+                ->orLike('d.name', $keyword)
+                ->groupEnd();
+        }
+
+        if (in_array($status, ['active', 'inactive'], true)) {
+            $builder->where('e.status', $status);
+        }
+
+        if ($departmentId > 0) {
+            $builder->where('e.department_id', $departmentId);
+        }
+    }
+}

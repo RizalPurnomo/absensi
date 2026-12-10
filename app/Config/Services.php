@@ -12,12 +12,14 @@ use App\Repositories\AdmsRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
+use App\Repositories\EmployeeRepository;
 use App\Repositories\PinMappingRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
+use App\Services\EmployeeService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
@@ -154,5 +156,21 @@ class Services extends BaseService
         }
 
         return new DepartmentService(new DepartmentRepository(db_connect()));
+    }
+
+    /**
+     * Membuat layanan master pegawai dan impor CSV.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return EmployeeService layanan daftar, simpan, status, dan impor pegawai
+     */
+    public static function employeeService(bool $getShared = true): EmployeeService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('employeeService');
+        }
+
+        return new EmployeeService(new EmployeeRepository(db_connect()));
     }
 }
