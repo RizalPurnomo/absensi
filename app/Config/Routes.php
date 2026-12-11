@@ -132,6 +132,20 @@ $routes->group('schedules', ['filter' => ['auth', 'role:admin,hr,supervisor']], 
 
 $routes->group('schedules', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
     $routes->post('/', 'ScheduleController::assign');
+    $routes->post('generate', 'ScheduleController::generate');
+});
+
+/**
+ * Pola jadwal mingguan/rotasi untuk admin dan HR. Diletakkan sebagai sub-path
+ * halaman Schedule agar pengelolaan tetap berada dalam satu area menu.
+ */
+$routes->group('schedules/patterns', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'SchedulePatternController::index');
+    $routes->get('new', 'SchedulePatternController::new');
+    $routes->post('/', 'SchedulePatternController::create');
+    $routes->get('(:num)/edit', 'SchedulePatternController::edit/$1');
+    $routes->post('(:num)', 'SchedulePatternController::update/$1');
+    $routes->post('(:num)/delete', 'SchedulePatternController::delete/$1');
 });
 
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {

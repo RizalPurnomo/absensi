@@ -11,6 +11,7 @@ use Config\App;
 use Config\Services;
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
 
 /**
  * Menampilkan grid jadwal bulanan dan menyimpan penugasan shift manual.
@@ -34,6 +35,12 @@ final class ScheduleController extends BaseController
         'shift_id'         => 'permit_empty|regex_match[/^(off|\d+)$/]',
         'override_holiday' => 'permit_empty|in_list[0,1]',
         'month'            => 'permit_empty|regex_match[/^\d{4}-\d{2}$/]',
+    ];
+
+    /** Aturan validasi permintaan generate dari pola. */
+    private const GENERATE_RULES = [
+        'month'         => 'required|regex_match[/^\d{4}-\d{2}$/]',
+        'department_id' => 'permit_empty|is_natural_no_zero',
     ];
 
     /**
@@ -111,6 +118,39 @@ final class ScheduleController extends BaseController
         return redirect()
             ->to($this->gridUrl($month, $departmentId))
             ->with('success', 'Jadwal berhasil disimpan. Hari yang berubah masuk antrian hitung ulang.');
+    }
+
+    /**
+     * Membuat jadwal satu bulan dari pola mingguan/rotasi.
+     *
+     * Hanya admin/HR yang dapat memicu generate. Baris manual/import tidak
+     * ditimpa; ringkasan hasil ditampilkan sebagai flash message.
+     *
+     * @return RedirectResponse pengalihan kembali ke grid dengan flash hasil
+     */
+    public function generate(): RedirectResponse
+    {
+        if (! $this->validate(self::GENERATE_RULES)) {
+            return $this->backToGrid('', null)->with('errors', $this->validator->getErrors());
+        }
+
+        $month        = $this->postedMonth();
+        $departmentId = $this->postedDepartmentId();
+
+        try {
+            $summary = Services::scheduleGenerator()->generateMonth(
+                $month,
+                $this->now(),
+                null,
+                $departmentId,
+            );
+        } catch (InvalidArgumentException) {
+            return $this->backToGrid('', $departmentId)
+                ->with('error', 'Bulan yang diminta tidak valid.');
+        }
+
+        return $this->backToGrid($month, $departmentId)
+            ->with('success', 'Generate dari pola selesai: ' . $summary->describe());
     }
 
     /**

@@ -17,6 +17,7 @@ use App\Repositories\EmployeeRepository;
 use App\Repositories\ExceptionTypeRepository;
 use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
+use App\Repositories\SchedulePatternRepository;
 use App\Repositories\ScheduleRepository;
 use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
@@ -31,6 +32,8 @@ use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
+use App\Services\ScheduleGenerator;
+use App\Services\SchedulePatternService;
 use App\Services\ScheduleService;
 use App\Services\ShiftService;
 use CodeIgniter\Config\BaseService;
@@ -279,6 +282,44 @@ class Services extends BaseService
         $connection = db_connect();
 
         return new ScheduleService(
+            new ScheduleRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
+    }
+
+    /**
+     * Membuat layanan CRUD pola jadwal mingguan/rotasi.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return SchedulePatternService layanan daftar, simpan, dan hapus pola
+     */
+    public static function schedulePatternService(bool $getShared = true): SchedulePatternService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('schedulePatternService');
+        }
+
+        return new SchedulePatternService(new SchedulePatternRepository(db_connect()));
+    }
+
+    /**
+     * Membuat generator jadwal dari pola beserta pemicu hitung ulang.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ScheduleGenerator generator jadwal `source = pattern`
+     */
+    public static function scheduleGenerator(bool $getShared = true): ScheduleGenerator
+    {
+        if ($getShared) {
+            return static::getSharedInstance('scheduleGenerator');
+        }
+
+        $connection = db_connect();
+
+        return new ScheduleGenerator(
+            new SchedulePatternRepository($connection),
             new ScheduleRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );

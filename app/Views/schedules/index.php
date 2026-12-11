@@ -106,6 +106,16 @@ $shiftLabels = array_map(
     <a class="btn btn-outline-secondary btn-sm" href="<?= esc(site_url('schedules?month=' . rawurlencode($previousMonth) . ($filterDepartment !== '' ? '&department=' . rawurlencode($filterDepartment) : '')), 'attr') ?>" aria-label="Bulan sebelumnya">&laquo;</a>
     <span class="fw-semibold px-2"><?= esc($monthLabel) ?></span>
     <a class="btn btn-outline-secondary btn-sm" href="<?= esc(site_url('schedules?month=' . rawurlencode($nextMonth) . ($filterDepartment !== '' ? '&department=' . rawurlencode($filterDepartment) : '')), 'attr') ?>" aria-label="Bulan berikutnya">&raquo;</a>
+
+    <?php if ($canEdit): ?>
+        <a class="btn btn-outline-primary btn-sm ms-2" href="<?= site_url('schedules/patterns') ?>">Pola jadwal</a>
+        <form class="d-inline" action="<?= site_url('schedules/generate') ?>" method="post" onsubmit="return confirm('Buat jadwal bulan ini dari pola? Jadwal manual tidak akan ditimpa.')">
+            <?= csrf_field() ?>
+            <input type="hidden" name="month" value="<?= esc($month, 'attr') ?>">
+            <input type="hidden" name="department_id" value="<?= esc($filterDepartment, 'attr') ?>">
+            <button class="btn btn-primary btn-sm" type="submit">Generate dari Pola</button>
+        </form>
+    <?php endif; ?>
 </div>
 <?= $this->endSection() ?>
 
