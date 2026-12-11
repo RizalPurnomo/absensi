@@ -17,6 +17,7 @@ use App\Repositories\EmployeeRepository;
 use App\Repositories\ExceptionTypeRepository;
 use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
+use App\Repositories\ScheduleRepository;
 use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
@@ -30,6 +31,7 @@ use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
+use App\Services\ScheduleService;
 use App\Services\ShiftService;
 use CodeIgniter\Config\BaseService;
 
@@ -257,6 +259,27 @@ class Services extends BaseService
 
         return new EmployeeExceptionService(
             new EmployeeExceptionRepository($connection),
+            new CalculationService(new CalculationQueueRepository($connection)),
+        );
+    }
+
+    /**
+     * Membuat layanan jadwal manual dan pemicu hitung ulang.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ScheduleService layanan grid bulanan dan penugasan shift
+     */
+    public static function scheduleService(bool $getShared = true): ScheduleService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('scheduleService');
+        }
+
+        $connection = db_connect();
+
+        return new ScheduleService(
+            new ScheduleRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );
     }

@@ -36,6 +36,9 @@ final class CalculationService
     /** Alasan antrian saat status exception pegawai berubah. */
     public const REASON_EXCEPTION = 'exception';
 
+    /** Alasan antrian saat jadwal pegawai dibuat, diubah, atau dihapus. */
+    public const REASON_SCHEDULE = 'schedule';
+
     /**
      * @param CalculationQueueRepository $queue akses data antrian kalkulasi
      */

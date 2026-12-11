@@ -38,6 +38,54 @@ body {
     margin-inline: auto;
 }
 
+.schedule-grid {
+    min-width: 60rem;
+}
+
+.schedule-grid th,
+.schedule-grid td {
+    white-space: nowrap;
+}
+
+.schedule-grid .schedule-employee {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 12rem;
+    background-color: var(--bs-body-bg);
+    text-align: left;
+}
+
+.schedule-grid thead .schedule-employee {
+    z-index: 2;
+    background-color: var(--bs-tertiary-bg);
+}
+
+.schedule-grid .schedule-cell {
+    padding: 0.3rem 0.35rem;
+    text-align: center;
+}
+
+.schedule-grid .schedule-weekend {
+    background-color: var(--bs-tertiary-bg);
+}
+
+.schedule-grid tbody tr:hover .schedule-employee,
+.schedule-grid tbody tr:hover .schedule-cell {
+    background-color: var(--bs-table-hover-bg);
+}
+
+.schedule-cell-link {
+    display: inline-block;
+    text-decoration: none;
+}
+
+.schedule-override {
+    color: var(--bs-warning);
+    font-weight: 700;
+    margin-left: 0.1rem;
+}
+
 @media (min-width: 768px) {
     .app-sidebar {
         position: sticky;

@@ -122,6 +122,18 @@ $routes->group('exceptions', ['filter' => ['auth', 'role:admin,hr,supervisor']],
     $routes->post('(:num)/delete', 'ExceptionController::delete/$1');
 });
 
+/**
+ * Jadwal manual untuk admin, HR, dan supervisor (supervisor hanya melihat
+ * departemennya sendiri). Penyimpanan hanya untuk admin dan HR.
+ */
+$routes->group('schedules', ['filter' => ['auth', 'role:admin,hr,supervisor']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'ScheduleController::index');
+});
+
+$routes->group('schedules', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->post('/', 'ScheduleController::assign');
+});
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

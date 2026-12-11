@@ -24,7 +24,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 
 ### Fase 3 — Schedule
 
-- [ ] **T-014 Schedule manual.** `ScheduleService`, grid bulanan, penugasan massal. _Acceptance:_ upsert idempoten per (pegawai, tanggal); perubahan meng-enqueue; grid 200 pegawai × 31 hari tampil < 3 detik.
+- [x] **T-014 Schedule manual.** `ScheduleService`, grid bulanan, penugasan massal. _Acceptance:_ upsert idempoten per (pegawai, tanggal); perubahan meng-enqueue; grid 200 pegawai × 31 hari tampil < 3 detik.
 - [ ] **T-015 Pola jadwal.** CRUD pola dan `ScheduleGenerator` (spark `schedule:generate`) yang menulis ke `schedules` dengan `source = pattern` tanpa menimpa `source = manual`. _Acceptance:_ tes pola mingguan (indeks berbasis Senin) dan rotasi 3 hari.
 
 ### Fase 4 — Core engine
