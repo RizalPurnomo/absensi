@@ -213,6 +213,33 @@ final class EmployeeExceptionRepository
     }
 
     /**
+     * Mengambil exception approved yang mencakup satu tanggal kerja.
+     *
+     * Baris seharian memiliki `start_time` dan `end_time` NULL; baris parsial
+     * memiliki keduanya terisi. Pemilihan prioritas seharian versus parsial
+     * dilakukan `DayContextBuilder`.
+     *
+     * @param int    $employeeId ID pegawai
+     * @param string $date       tanggal kerja format `Y-m-d`
+     *
+     * @return list<array<string, mixed>> kolom `id`, `exception_type_id`, `start_time`, `end_time`
+     */
+    public function findApprovedForDate(int $employeeId, string $date): array
+    {
+        $rows = $this->db->table('employee_exceptions')
+            ->select('id, exception_type_id, start_time, end_time')
+            ->where('employee_id', $employeeId)
+            ->where('status', 'approved')
+            ->where('start_date <=', $date)
+            ->where('end_date >=', $date)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
      * Mengambil exception approved lain yang tanggalnya beririsan.
      *
      * Query hanya menyaring irisan tanggal; irisan jam untuk pengajuan parsial

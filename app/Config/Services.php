@@ -6,6 +6,7 @@ namespace Config;
 
 use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
+use App\Domain\Attendance\PunchResolver;
 use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
@@ -24,6 +25,7 @@ use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
 use App\Services\CalculationService;
+use App\Services\DayContextBuilder;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
 use App\Services\EmployeeExceptionService;
@@ -341,6 +343,32 @@ class Services extends BaseService
         }
 
         return new SettingRepository(db_connect());
+    }
+
+    /**
+     * Membuat perakit konteks harian untuk kalkulasi kehadiran.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return DayContextBuilder perakit `DayContext` dari jadwal, libur, exception, dan tap
+     */
+    public static function dayContextBuilder(bool $getShared = true): DayContextBuilder
+    {
+        if ($getShared) {
+            return static::getSharedInstance('dayContextBuilder');
+        }
+
+        $connection = db_connect();
+        $policy     = self::policyFactory()->create();
+
+        return new DayContextBuilder(
+            new EmployeeRepository($connection),
+            new ScheduleRepository($connection),
+            new HolidayRepository($connection),
+            new EmployeeExceptionRepository($connection),
+            new AdmsRepository($connection),
+            new PunchResolver($policy),
+        );
     }
 
     /**

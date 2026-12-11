@@ -234,6 +234,42 @@ final class ScheduleRepository
     }
 
     /**
+     * Mengambil jadwal satu pegawai pada rentang tanggal beserta seluruh aturan shift.
+     *
+     * Dipakai `DayContextBuilder` untuk merakit window tap tiga hari berurutan:
+     * tanggal kerja, sehari sebelum, dan sehari sesudah agar tap shift lintas
+     * hari dapat diklaim tanggal yang benar.
+     *
+     * @param int    $employeeId ID pegawai
+     * @param string $startDate  tanggal awal format `Y-m-d`
+     * @param string $endDate    tanggal akhir format `Y-m-d`
+     *
+     * @return list<array<string, mixed>> baris jadwal dan kolom shift yang diperlukan kalkulasi
+     */
+    public function findForCalculation(int $employeeId, string $startDate, string $endDate): array
+    {
+        $rows = $this->db->table('schedules s')
+            ->select(
+                's.work_date, s.shift_id, s.override_holiday, '
+                . 'sh.start_time, sh.end_time, sh.is_overnight, '
+                . 'sh.checkin_open_before_min, sh.checkout_close_after_min, '
+                . 'sh.late_tolerance_min, sh.early_leave_tolerance_min, '
+                . 'sh.break_start, sh.break_duration_min, sh.min_work_min, '
+                . 'sh.overtime_min_min, sh.overtime_step_min',
+                false,
+            )
+            ->join('shifts sh', 'sh.id = s.shift_id', 'left')
+            ->where('s.employee_id', $employeeId)
+            ->where('s.work_date >=', $startDate)
+            ->where('s.work_date <=', $endDate)
+            ->orderBy('s.work_date', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
      * Menyimpan banyak jadwal dengan upsert pada unique key (employee_id, work_date).
      *
      * `created_at` tidak ikut diperbarui agar baris lama mempertahankan waktu

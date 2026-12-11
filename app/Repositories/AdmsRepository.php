@@ -177,6 +177,32 @@ final class AdmsRepository
     }
 
     /**
+     * Mengambil waktu tap satu pegawai pada rentang waktu tertentu.
+     *
+     * Layer: Repository. Dipakai kalkulasi kehadiran untuk membaca `raw_logs`
+     * yang sudah dipetakan ke pegawai; baris tanpa `employee_id` tidak ikut.
+     *
+     * @param int    $employeeId ID pegawai
+     * @param string $from       waktu awal inklusif format `Y-m-d H:i:s`
+     * @param string $to         waktu akhir inklusif format `Y-m-d H:i:s`
+     *
+     * @return list<string> waktu tap terurut naik format `Y-m-d H:i:s`
+     */
+    public function findPunchTimes(int $employeeId, string $from, string $to): array
+    {
+        $rows = $this->db->table('raw_logs')
+            ->select('punch_time')
+            ->where('employee_id', $employeeId)
+            ->where('punch_time >=', $from)
+            ->where('punch_time <=', $to)
+            ->orderBy('punch_time', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): string => (string) $row['punch_time'], $rows);
+    }
+
+    /**
      * Menyimpan sekumpulan tap dengan `INSERT IGNORE` beserta stamp terakhir.
      *
      * Seluruh operasi berada dalam satu transaksi agar stamp tidak diperbarui

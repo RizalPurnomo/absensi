@@ -161,6 +161,28 @@ final class HolidayRepository
     }
 
     /**
+     * Memeriksa apakah tanggal merah berlaku untuk sebuah departemen.
+     *
+     * Tanggal merah global (`department_id` NULL) berlaku untuk semua
+     * departemen; tanggal merah departemen hanya berlaku untuk departemen itu.
+     *
+     * @param string $date         tanggal yang diperiksa format `Y-m-d`
+     * @param int    $departmentId ID departemen pegawai
+     *
+     * @return bool true bila ada tanggal merah global atau departemen pada tanggal itu
+     */
+    public function existsForEmployeeOn(string $date, int $departmentId): bool
+    {
+        return $this->db->table('holidays')
+            ->where('holiday_date', $date)
+            ->groupStart()
+            ->where('department_id', null)
+            ->orWhere('department_id', $departmentId)
+            ->groupEnd()
+            ->countAllResults() > 0;
+    }
+
+    /**
      * Menyimpan hari libur baru.
      *
      * @param array<string, mixed> $data kolom hari libur yang sudah tervalidasi
