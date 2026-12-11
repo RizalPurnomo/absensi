@@ -520,7 +520,12 @@ final class ShiftControllerTest extends CIUnitTestCase
         $row = $this->db->table('shifts')->where('id', 1)->get()->getRowArray();
         self::assertIsArray($row);
         self::assertSame(0, (int) $row['is_active']);
-        self::assertNotEmpty($this->queuedRows());
+
+        $expected = [
+            '5|' . $this->today . '|shift',
+            '6|' . $this->tomorrow . '|shift',
+        ];
+        self::assertSame($expected, $this->queuedRows());
 
         $activate = $this->postWithCsrf('shifts/1/activate', [], $this->authSession('hr'));
         $activate->assertRedirectTo('/shifts');
@@ -529,6 +534,7 @@ final class ShiftControllerTest extends CIUnitTestCase
         $row = $this->db->table('shifts')->where('id', 1)->get()->getRowArray();
         self::assertIsArray($row);
         self::assertSame(1, (int) $row['is_active']);
+        self::assertSame($expected, $this->queuedRows());
     }
 
     /**

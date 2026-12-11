@@ -262,6 +262,33 @@ final class ScheduleControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan penugasan OFF pada jadwal yang sudah ada meng-enqueue
+     * pasangan itu saja sebagai penghapusan jadwal.
+     */
+    public function testAssigningOffToExistingScheduleEnqueuesOnlyThatPair(): void
+    {
+        $result = $this->postWithCsrf(
+            'schedules',
+            $this->payload([
+                'employee_ids' => ['5'],
+                'date_from'    => '2026-12-01',
+                'date_to'      => '2026-12-01',
+                'shift_id'     => 'off',
+            ]),
+            $this->authSession('hr'),
+        );
+
+        $result->assertRedirect();
+
+        $row = $this->schedule(5, '2026-12-01');
+
+        $this->assertNotNull($row);
+        $this->assertNull($row['shift_id']);
+        $this->assertSame('manual', $row['source']);
+        $this->assertSame(['5|2026-12-01|schedule'], $this->queuedRows());
+    }
+
+    /**
      * Memastikan penugasan massal memakai departemen dan mendukung sel OFF eksplisit.
      */
     public function testBulkAssignmentByDepartmentAndExplicitOff(): void

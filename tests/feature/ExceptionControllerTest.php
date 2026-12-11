@@ -448,6 +448,85 @@ final class ExceptionControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan penolakan exception yang sebelumnya approved meng-enqueue
+     * seluruh hari terdampak agar status kehadirannya dihitung ulang.
+     */
+    public function testRejectingApprovedExceptionEnqueuesEveryDay(): void
+    {
+        $result = $this->postWithCsrf(
+            'exceptions/10/reject',
+            [],
+            $this->authSession('admin'),
+        );
+
+        $result->assertRedirectTo('/exceptions');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('employee_exceptions')->where('id', 10)->get()->getRowArray();
+
+        $this->assertSame('rejected', $row['status']);
+        $this->assertSame([
+            '5|2026-12-01|exception',
+            '5|2026-12-02|exception',
+        ], $this->queuedRows());
+    }
+
+    /**
+     * Memastikan penolakan pengajuan pending tidak memicu hitung ulang karena
+     * status kehadirannya belum pernah terpengaruh.
+     */
+    public function testRejectingPendingExceptionDoesNotEnqueue(): void
+    {
+        $result = $this->postWithCsrf(
+            'exceptions/12/reject',
+            [],
+            $this->authSession('admin'),
+        );
+
+        $result->assertRedirectTo('/exceptions');
+        $result->assertSessionHas('success');
+        $this->assertSame(0, $this->db->table('calculation_queue')->countAllResults());
+    }
+
+    /**
+     * Memastikan penghapusan exception approved meng-enqueue seluruh hari
+     * terdampak sebelum barisnya hilang.
+     */
+    public function testDeletingApprovedExceptionEnqueuesEveryDay(): void
+    {
+        $result = $this->postWithCsrf(
+            'exceptions/10/delete',
+            [],
+            $this->authSession('admin'),
+        );
+
+        $result->assertRedirectTo('/exceptions');
+        $result->assertSessionHas('success');
+        $this->assertSame(0, $this->db->table('employee_exceptions')->where('id', 10)->countAllResults());
+        $this->assertSame([
+            '5|2026-12-01|exception',
+            '5|2026-12-02|exception',
+        ], $this->queuedRows());
+    }
+
+    /**
+     * Memastikan penghapusan pengajuan pending tidak memicu hitung ulang.
+     */
+    public function testDeletingPendingExceptionDoesNotEnqueue(): void
+    {
+        $result = $this->postWithCsrf(
+            'exceptions/12/delete',
+            [],
+            $this->authSession('admin'),
+        );
+
+        $result->assertRedirectTo('/exceptions');
+        $result->assertSessionHas('success');
+        $this->assertSame(0, $this->db->table('employee_exceptions')->where('id', 12)->countAllResults());
+        $this->assertSame(0, $this->db->table('calculation_queue')->countAllResults());
+    }
+
+    /**
      * Memastikan master jenis exception hanya dapat dikelola admin dan HR.
      */
     public function testTypeManagementIsRestrictedToAdminAndHr(): void

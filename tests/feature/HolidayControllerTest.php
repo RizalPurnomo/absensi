@@ -412,6 +412,31 @@ final class HolidayControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan perubahan lingkup libur meng-enqueue pegawai pada lingkup
+     * lama dan lingkup baru di tanggal yang sama, tanpa pegawai lain.
+     */
+    public function testUpdateDepartmentScopeEnqueuesOldAndNewDepartments(): void
+    {
+        $result = $this->postWithCsrf('holidays/2', [
+            'holiday_date'  => '2026-12-25',
+            'name'          => 'Cuti SDM Diperbarui',
+            'type'          => 'company',
+            'department_id' => '1',
+        ], $this->authSession('admin'));
+
+        $result->assertRedirectTo('/holidays');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('holidays')->where('id', 2)->get()->getRowArray();
+        self::assertIsArray($row);
+        self::assertSame(1, (int) $row['department_id']);
+
+        self::assertSame([5, 6, 8, 10], $this->queuedEmployeeIds('2026-12-25'));
+        self::assertSame(4, $this->db->table('calculation_queue')->countAllResults());
+        self::assertSame([CalculationService::REASON_HOLIDAY], $this->queuedReasons());
+    }
+
+    /**
      * Memastikan penghapusan libur meng-enqueue tanggalnya.
      */
     public function testDeleteEnqueuesAffectedEmployees(): void
