@@ -30,7 +30,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 ### Fase 4 — Core engine
 
 - [x] **T-016 Domain value object.** Enum, `Policy`, `ShiftSpec`, `DayContext`, `DayResult`, `Minutes`, dan `PolicyFactory` (dari `settings`). Acuan: REFERENCE_CODE. _Acceptance:_ PHPStan bersih; tes `Minutes` (selisih bertanda, detik diabaikan).
-- [ ] **T-017 PunchResolver.** Window, dedup, dan pembagian tap pada window tumpang tindih (BUSINESS_RULES §4.1). _Acceptance:_ tes dedup 5 menit, tap di luar window dibuang, shift malam, dua window tumpang tindih.
+- [x] **T-017 PunchResolver.** Window, dedup, dan pembagian tap pada window tumpang tindih (BUSINESS_RULES §4.1). _Acceptance:_ tes dedup 5 menit, tap di luar window dibuang, shift malam, dua window tumpang tindih.
 - [ ] **T-018 AttendanceCalculator.** Sesuai BUSINESS_RULES §3–§4. _Acceptance:_ seluruh 16 kasus BUSINESS_RULES §6 hijau sebagai data provider test.
 - [ ] **T-019 DayContextBuilder.** Merakit `DayContext` dari `schedules`, `holidays` (menghormati `override_holiday`), `employee_exceptions` (penuh/parsial → `effectiveStart`/`effectiveEnd`), dan tap dari `raw_logs` lewat `PunchResolver`. _Acceptance:_ tes integrasi dengan database untuk kasus §6 nomor 10–13 dan exception parsial.
 - [ ] **T-020 CalculationService dan antrian.** `enqueue()` (upsert), worker `attendance:calculate` (batch, `SKIP LOCKED`, transaksi per batch), `attendance:nightly`; tulis `attendance_daily` (upsert; hormati lock/override), isi `raw_logs.processed_at`, catat `calculation_runs`. _Acceptance:_ idempoten; dua worker bersamaan tidak memproses pasangan yang sama; baris lock/override tidak berubah.
