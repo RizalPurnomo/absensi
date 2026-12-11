@@ -203,6 +203,31 @@ final class AdmsRepository
     }
 
     /**
+     * Menandai tap satu pegawai pada satu tanggal sebagai sudah diproses.
+     *
+     * Penanda dipakai saat aktivasi device agar log yang sudah pernah
+     * dikalkulasi tidak diantrikan ulang. Filter tanggal memakai rentang waktu
+     * (bukan fungsi `DATE`) supaya indeks `(employee_id, punch_time)` terpakai.
+     *
+     * @param int               $employeeId ID pegawai
+     * @param string            $date       tanggal tap `Y-m-d`
+     * @param DateTimeImmutable $now        waktu penandaan
+     *
+     * @return int jumlah baris `raw_logs` yang diperbarui
+     */
+    public function markProcessedByDate(int $employeeId, string $date, DateTimeImmutable $now): int
+    {
+        $this->db->table('raw_logs')
+            ->where('employee_id', $employeeId)
+            ->where('processed_at', null)
+            ->where('punch_time >=', $date . ' 00:00:00')
+            ->where('punch_time <=', $date . ' 23:59:59')
+            ->update(['processed_at' => $now->format('Y-m-d H:i:s')]);
+
+        return $this->db->affectedRows();
+    }
+
+    /**
      * Menyimpan sekumpulan tap dengan `INSERT IGNORE` beserta stamp terakhir.
      *
      * Seluruh operasi berada dalam satu transaksi agar stamp tidak diperbarui

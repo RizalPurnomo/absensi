@@ -104,6 +104,27 @@ final class EmployeeRepository
     }
 
     /**
+     * Mengambil ID seluruh pegawai berstatus aktif.
+     *
+     * Dipakai `attendance:nightly` untuk meng-enqueue pasangan H-1 dan hari ini.
+     * Penyaringan tanggal masuk/keluar tetap dilakukan `DayContextBuilder`
+     * sehingga pegawai yang belum masuk atau sudah resign tidak dibuatkan baris.
+     *
+     * @return list<int> ID pegawai aktif terurut naik
+     */
+    public function findActiveIds(): array
+    {
+        $rows = $this->db->table('employees')
+            ->select('id')
+            ->where('status', 'active')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): int => (int) $row['id'], $rows);
+    }
+
+    /**
      * Mengambil departemen untuk pilihan pada form pegawai.
      *
      * @return list<array<string, mixed>> baris `id`, `code`, `name` terurut nama

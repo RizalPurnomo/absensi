@@ -6,11 +6,14 @@ namespace Config;
 
 use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
+use App\Domain\Attendance\AttendanceCalculator;
 use App\Domain\Attendance\PunchResolver;
 use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
+use App\Repositories\AttendanceDailyRepository;
 use App\Repositories\CalculationQueueRepository;
+use App\Repositories\CalculationRunRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
 use App\Repositories\EmployeeExceptionRepository;
@@ -112,7 +115,7 @@ class Services extends BaseService
             new AdmsRepository($connection),
             new AdmsParser(),
             new AdmsResponseBuilder(),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -133,7 +136,7 @@ class Services extends BaseService
 
         return new DeviceService(
             new DeviceRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
             new DevicePresence(),
         );
     }
@@ -155,7 +158,7 @@ class Services extends BaseService
 
         return new PinMappingService(
             new PinMappingRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -208,7 +211,7 @@ class Services extends BaseService
 
         return new HolidayService(
             new HolidayRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -229,7 +232,7 @@ class Services extends BaseService
 
         return new ShiftService(
             new ShiftRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -266,7 +269,7 @@ class Services extends BaseService
 
         return new EmployeeExceptionService(
             new EmployeeExceptionRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -287,7 +290,7 @@ class Services extends BaseService
 
         return new ScheduleService(
             new ScheduleRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -325,7 +328,7 @@ class Services extends BaseService
         return new ScheduleGenerator(
             new SchedulePatternRepository($connection),
             new ScheduleRepository($connection),
-            new CalculationService(new CalculationQueueRepository($connection)),
+            self::calculationService(),
         );
     }
 
@@ -343,6 +346,34 @@ class Services extends BaseService
         }
 
         return new SettingRepository(db_connect());
+    }
+
+    /**
+     * Membuat layanan antrian dan eksekusi kalkulasi kehadiran.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return CalculationService pengelola antrian, worker batch, dan pekerjaan malam
+     */
+    public static function calculationService(bool $getShared = true): CalculationService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('calculationService');
+        }
+
+        $connection = db_connect();
+        $policy     = self::policyFactory()->create();
+
+        return new CalculationService(
+            new CalculationQueueRepository($connection),
+            self::dayContextBuilder(),
+            new AttendanceCalculator($policy),
+            new AttendanceDailyRepository($connection),
+            new AdmsRepository($connection),
+            new CalculationRunRepository($connection),
+            new EmployeeRepository($connection),
+            $connection,
+        );
     }
 
     /**
