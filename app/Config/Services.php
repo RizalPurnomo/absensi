@@ -19,6 +19,7 @@ use App\Repositories\HolidayRepository;
 use App\Repositories\PinMappingRepository;
 use App\Repositories\SchedulePatternRepository;
 use App\Repositories\ScheduleRepository;
+use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
@@ -32,6 +33,7 @@ use App\Services\HolidayService;
 use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
+use App\Services\PolicyFactory;
 use App\Services\ScheduleGenerator;
 use App\Services\SchedulePatternService;
 use App\Services\ScheduleService;
@@ -323,5 +325,37 @@ class Services extends BaseService
             new ScheduleRepository($connection),
             new CalculationService(new CalculationQueueRepository($connection)),
         );
+    }
+
+    /**
+     * Membuat akses data pengaturan aplikasi.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return SettingRepository repository tabel `settings`
+     */
+    public static function settingRepository(bool $getShared = true): SettingRepository
+    {
+        if ($getShared) {
+            return static::getSharedInstance('settingRepository');
+        }
+
+        return new SettingRepository(db_connect());
+    }
+
+    /**
+     * Membuat pabrik kebijakan kalkulasi dari tabel `settings`.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return PolicyFactory pabrik `Policy` dengan nilai bawaan PRD
+     */
+    public static function policyFactory(bool $getShared = true): PolicyFactory
+    {
+        if ($getShared) {
+            return static::getSharedInstance('policyFactory');
+        }
+
+        return new PolicyFactory(new SettingRepository(db_connect()));
     }
 }
