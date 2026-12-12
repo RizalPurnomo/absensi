@@ -182,6 +182,18 @@ $routes->group(
     },
 );
 
+/**
+ * Laporan Summary payroll untuk admin, HR, dan supervisor departemennya sendiri
+ * (UI_REPORTS bagian 7.1/7.4).
+ */
+$routes->group(
+    'reports/summary',
+    ['filter' => ['auth', 'role:admin,hr,supervisor']],
+    static function (RouteCollection $routes): void {
+        $routes->get('/', 'Report\SummaryReportController::index');
+    },
+);
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

@@ -41,7 +41,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 
 - [x] **T-023 Raw Data report.** Sesuai UI_REPORTS §7.4. _Acceptance:_ filter tanggal wajib; tanpa aturan bisnis; paginasi sisi server.
 - [x] **T-024 Attendance report.** Sesuai §7.4, termasuk kolom Keterangan turunan. _Acceptance:_ pembatasan departemen untuk supervisor diuji; rentang maksimum 31 hari.
-- [ ] **T-025 Summary report.** Agregasi SQL sesuai BUSINESS_RULES §7 dan §7.4. _Acceptance:_ total cocok dengan penjumlahan Attendance Report pada periode yang sama (tes konsistensi); 500 pegawai ≤ 5 detik.
+- [x] **T-025 Summary report.** Agregasi SQL sesuai BUSINESS_RULES §7 dan §7.4. _Acceptance:_ total cocok dengan penjumlahan Attendance Report pada periode yang sama (tes konsistensi); 500 pegawai ≤ 5 detik.
 - [ ] **T-026 Export CSV.** Semua laporan; UTF-8 BOM; streaming. _Acceptance:_ file terbuka benar di Excel; 10.000 baris tidak melampaui batas memori.
 
 ### Fase 6 — Penyelesaian

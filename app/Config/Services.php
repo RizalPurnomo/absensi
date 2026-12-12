@@ -29,6 +29,7 @@ use App\Repositories\SchedulePatternRepository;
 use App\Repositories\ScheduleRepository;
 use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
+use App\Repositories\SummaryReportRepository;
 use App\Services\AdmsService;
 use App\Services\AttendanceReportService;
 use App\Services\AuthService;
@@ -50,6 +51,7 @@ use App\Services\ScheduleGenerator;
 use App\Services\SchedulePatternService;
 use App\Services\ScheduleService;
 use App\Services\ShiftService;
+use App\Services\SummaryReportService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -187,6 +189,27 @@ class Services extends BaseService
         return new AttendanceReportService(
             new AttendanceReportRepository($connection),
             new EmployeeRepository($connection),
+            new DepartmentRepository($connection),
+        );
+    }
+
+    /**
+     * Membuat layanan laporan rekap payroll per pegawai dan departemen.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return SummaryReportService layanan agregasi Summary Report
+     */
+    public static function summaryReportService(bool $getShared = true): SummaryReportService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('summaryReportService');
+        }
+
+        $connection = db_connect();
+
+        return new SummaryReportService(
+            new SummaryReportRepository($connection),
             new DepartmentRepository($connection),
         );
     }
