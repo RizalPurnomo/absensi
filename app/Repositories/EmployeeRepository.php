@@ -171,6 +171,36 @@ final class EmployeeRepository
     }
 
     /**
+     * Mengambil pegawai untuk pilihan filter laporan.
+     *
+     * Seluruh status pegawai disertakan agar laporan historis tetap dapat
+     * disaring untuk pegawai yang sudah nonaktif atau resign. Bila
+     * `$departmentId` diisi `0`, hasil sengaja kosong sehingga supervisor tanpa
+     * departemen tidak menerima daftar pegawai mana pun.
+     *
+     * Aturan bisnis: docs/UI_REPORTS.md bagian 7.2 dan 7.4.
+     *
+     * @param int|null $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     *
+     * @return list<array<string, mixed>> baris `id`, `employee_no`, `name` terurut nama
+     */
+    public function findOptions(?int $departmentId): array
+    {
+        $builder = $this->db->table('employees')
+            ->select('id, employee_no, name')
+            ->orderBy('name', 'ASC')
+            ->orderBy('employee_no', 'ASC');
+
+        if ($departmentId !== null) {
+            $builder->where('department_id', $departmentId);
+        }
+
+        $rows = $builder->get()->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
      * Mengambil departemen untuk pilihan pada form pegawai.
      *
      * @return list<array<string, mixed>> baris `id`, `code`, `name` terurut nama

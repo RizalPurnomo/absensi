@@ -12,6 +12,7 @@ use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
 use App\Repositories\AttendanceDailyRepository;
+use App\Repositories\AttendanceReportRepository;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\CalculationRunRepository;
@@ -29,6 +30,7 @@ use App\Repositories\ScheduleRepository;
 use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
+use App\Services\AttendanceReportService;
 use App\Services\AuthService;
 use App\Services\CalculateService;
 use App\Services\CalculationService;
@@ -164,6 +166,28 @@ class Services extends BaseService
         return new RawReportService(
             new RawLogRepository($connection),
             new DeviceRepository($connection),
+        );
+    }
+
+    /**
+     * Membuat layanan laporan kehadiran harian per periode.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return AttendanceReportService layanan filter dan kolom Keterangan laporan
+     */
+    public static function attendanceReportService(bool $getShared = true): AttendanceReportService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('attendanceReportService');
+        }
+
+        $connection = db_connect();
+
+        return new AttendanceReportService(
+            new AttendanceReportRepository($connection),
+            new EmployeeRepository($connection),
+            new DepartmentRepository($connection),
         );
     }
 

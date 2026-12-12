@@ -1,0 +1,169 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use CodeIgniter\Database\BaseBuilder;
+use CodeIgniter\Database\BaseConnection;
+
+/**
+ * Akses data Attendance Report dari tabel `attendance_daily`.
+ *
+ * Layer: Repository. Query hanya membaca dan selalu ter-bind lewat Query
+ * Builder. Filter departemen diterapkan di sini agar pembatasan supervisor
+ * tidak bergantung pada tampilan; pengurutan dan paginasi dilakukan database
+ * supaya satu periode tetap ringan walau berisi ribuan baris.
+ *
+ * Aturan bisnis: docs/UI_REPORTS.md bagian 7.2 dan 7.4.
+ */
+final class AttendanceReportRepository
+{
+    /**
+     * Nama hari libur yang berlaku untuk pegawai pada tanggal kerja.
+     *
+     * Hari libur departemen dipilih lebih dulu, lalu hari libur global. Bentuk
+     * subquery dipakai agar unique key `(holiday_date, scope_key)` yang
+     * memungkinkan dua baris libur pada tanggal yang sama tidak menggandakan
+     * baris laporan.
+     */
+    private const HOLIDAY_NAME = 'COALESCE('
+        . '(SELECT h.name FROM holidays h WHERE h.holiday_date = a.work_date '
+        . 'AND h.department_id = e.department_id LIMIT 1), '
+        . '(SELECT h.name FROM holidays h WHERE h.holiday_date = a.work_date '
+        . 'AND h.department_id IS NULL LIMIT 1)'
+        . ')';
+
+    /** Kolom laporan beserta relasi pegawai, departemen, shift, dan exception. */
+    private const REPORT_COLUMNS = 'a.id, a.employee_id, a.work_date, a.first_in, a.last_out, '
+        . 'a.status, a.late_minutes, a.early_leave_minutes, a.work_minutes, a.overtime_minutes, '
+        . 'e.employee_no, e.name AS employee_name, d.code AS department_code, '
+        . 'd.name AS department_name, s.code AS shift_code, et.name AS exception_name, '
+        . self::HOLIDAY_NAME . ' AS holiday_name';
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
+     */
+    public function __construct(private readonly BaseConnection $db)
+    {
+    }
+
+    /**
+     * Menghitung jumlah baris kehadiran pada periode sesuai filter.
+     *
+     * Query hitung hanya menyertakan tabel yang diperlukan filter sehingga
+     * tidak membebani database dengan join tampilan.
+     *
+     * @param string      $start        tanggal awal periode `Y-m-d`
+     * @param string      $end          tanggal akhir periode `Y-m-d`
+     * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param string|null $status       status kehadiran, atau null untuk semua
+     *
+     * @return int jumlah baris yang cocok
+     */
+    public function count(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        ?int $employeeId,
+        ?string $status,
+    ): int {
+        $builder = $this->baseQuery()
+            ->select('a.id');
+
+        $this->applyFilters($builder, $start, $end, $departmentId, $employeeId, $status);
+
+        return $builder->countAllResults();
+    }
+
+    /**
+     * Mengambil satu halaman baris Attendance Report.
+     *
+     * @param string      $start        tanggal awal periode `Y-m-d`
+     * @param string      $end          tanggal akhir periode `Y-m-d`
+     * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param string|null $status       status kehadiran, atau null untuk semua
+     * @param int         $limit        jumlah baris maksimum
+     * @param int         $offset       jumlah baris yang dilewati
+     *
+     * @return list<array<string, mixed>> baris laporan terurut tanggal lalu nama pegawai
+     */
+    public function findPage(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        ?int $employeeId,
+        ?string $status,
+        int $limit,
+        int $offset,
+    ): array {
+        $builder = $this->baseQuery()
+            ->select(self::REPORT_COLUMNS, false)
+            ->join('departments d', 'd.id = e.department_id', 'left')
+            ->join('shifts s', 's.id = a.shift_id', 'left')
+            ->join('exception_types et', 'et.id = a.exception_type_id', 'left');
+
+        $this->applyFilters($builder, $start, $end, $departmentId, $employeeId, $status);
+
+        $rows = $builder
+            ->orderBy('a.work_date', 'ASC')
+            ->orderBy('e.name', 'ASC')
+            ->orderBy('e.employee_no', 'ASC')
+            ->limit($limit, $offset)
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Menyusun query dasar baris kehadiran beserta pegawainya.
+     *
+     * @return BaseBuilder<BaseConnection<mixed, mixed>> query dasar
+     */
+    private function baseQuery(): BaseBuilder
+    {
+        return $this->db->table('attendance_daily a')
+            ->join('employees e', 'e.id = a.employee_id');
+    }
+
+    /**
+     * Menerapkan filter periode, departemen, pegawai, dan status.
+     *
+     * Departemen `0` tetap dipakai sebagai filter sehingga supervisor tanpa
+     * departemen tidak pernah menerima seluruh data.
+     *
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder      query builder
+     * @param string                                    $start        tanggal awal `Y-m-d`
+     * @param string                                    $end          tanggal akhir `Y-m-d`
+     * @param int|null                                  $departmentId ID departemen, null untuk semua
+     * @param int|null                                  $employeeId   ID pegawai, atau null
+     * @param string|null                               $status       status, atau null
+     */
+    private function applyFilters(
+        BaseBuilder $builder,
+        string $start,
+        string $end,
+        ?int $departmentId,
+        ?int $employeeId,
+        ?string $status,
+    ): void {
+        $builder
+            ->where('a.work_date >=', $start)
+            ->where('a.work_date <=', $end);
+
+        if ($departmentId !== null) {
+            $builder->where('e.department_id', $departmentId);
+        }
+
+        if ($employeeId !== null && $employeeId > 0) {
+            $builder->where('a.employee_id', $employeeId);
+        }
+
+        if ($status !== null && $status !== '') {
+            $builder->where('a.status', $status);
+        }
+    }
+}

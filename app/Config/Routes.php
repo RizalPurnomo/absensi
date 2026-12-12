@@ -170,6 +170,18 @@ $routes->group('reports/raw', ['filter' => ['auth', 'role:admin,hr']], static fu
     $routes->get('/', 'Report\RawDataController::index');
 });
 
+/**
+ * Laporan Attendance untuk admin, HR, dan supervisor departemennya sendiri
+ * (UI_REPORTS bagian 7.1/7.4).
+ */
+$routes->group(
+    'reports/attendance',
+    ['filter' => ['auth', 'role:admin,hr,supervisor']],
+    static function (RouteCollection $routes): void {
+        $routes->get('/', 'Report\AttendanceReportController::index');
+    },
+);
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');
