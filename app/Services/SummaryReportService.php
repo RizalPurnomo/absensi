@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Domain\Attendance\PeriodRange;
+use App\Domain\Report\CsvExport;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\SummaryReportRepository;
 use DateTimeImmutable;
@@ -118,6 +119,171 @@ final class SummaryReportService
                 $this->reports->findEmployeeSummaries($start, $end, $departmentId),
                 $this->reports->findDepartmentSubtotals($start, $end, $departmentId),
             ),
+        ];
+    }
+
+    /**
+     * Menyiapkan berkas CSV Summary Report beserta subtotal per departemen.
+     *
+     * Baris pegawai diambil per potongan dari repository; subtotal departemen
+     * dihitung database lebih dulu lalu disisipkan setelah kelompok pegawai
+     * terakhir pada departemen tersebut. Dengan begitu CSV tetap di-stream dan
+     * angkanya identik dengan halaman laporan.
+     *
+     * Aturan bisnis: BUSINESS_RULES bagian 7 dan UI_REPORTS bagian 7.4.
+     *
+     * @param string|null       $mode         `month` atau `period`, atau null untuk deteksi otomatis
+     * @param string|null       $month        bulan `Y-m`, atau null
+     * @param string|null       $periodStart  tanggal awal `Y-m-d`, atau null
+     * @param string|null       $periodEnd    tanggal akhir `Y-m-d`, atau null
+     * @param int|null          $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param DateTimeImmutable $now          waktu aplikasi untuk periode bawaan
+     *
+     * @return CsvExport nama berkas, header, dan generator baris CSV
+     */
+    public function export(
+        ?string $mode,
+        ?string $month,
+        ?string $periodStart,
+        ?string $periodEnd,
+        ?int $departmentId,
+        DateTimeImmutable $now,
+    ): CsvExport {
+        $period = $this->normalizePeriod($mode, $month, $periodStart, $periodEnd, $now);
+        $start  = $period['range']->start();
+        $end    = $period['range']->end();
+        $name   = $period['mode'] === self::MODE_PERIOD
+            ? 'summary-' . $start . '_' . $end . '.csv'
+            : 'summary-' . $period['month'] . '.csv';
+
+        return new CsvExport(
+            $name,
+            [
+                'No. Pegawai',
+                'Nama',
+                'Departemen',
+                'Hari Kerja Terjadwal',
+                'Hadir',
+                'Terlambat (hari)',
+                'Total Menit Terlambat',
+                'Sakit',
+                'Izin',
+                'Cuti',
+                'Dinas Luar',
+                'Alpha',
+                'Perlu Koreksi',
+                'Total Jam Kerja',
+                'Total Lembur (jam)',
+            ],
+            $this->exportRows($start, $end, $departmentId),
+        );
+    }
+
+    /**
+     * Mengalirkan baris CSV Summary Report satu per satu.
+     *
+     * @param string   $start        tanggal awal periode `Y-m-d`
+     * @param string   $end          tanggal akhir periode `Y-m-d`
+     * @param int|null $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     *
+     * @return iterable<int, list<string>> baris CSV siap tulis
+     */
+    private function exportRows(string $start, string $end, ?int $departmentId): iterable
+    {
+        $subtotals  = [];
+        $department = [];
+
+        foreach ($this->reports->findDepartmentSubtotals($start, $end, $departmentId) as $row) {
+            $departmentIdValue = (int) ($row['department_id'] ?? 0);
+
+            $subtotals[$departmentIdValue]  = $this->metrics($row);
+            $department[$departmentIdValue] = (string) ($row['department_name'] ?? '');
+        }
+
+        $currentDepartment = null;
+
+        foreach ($this->reports->iterateEmployeeSummaries($start, $end, $departmentId) as $row) {
+            $rowDepartment = (int) ($row['department_id'] ?? 0);
+
+            if ($currentDepartment !== null && $rowDepartment !== $currentDepartment) {
+                yield $this->subtotalExportRow(
+                    $department[$currentDepartment] ?? '',
+                    $subtotals[$currentDepartment] ?? $this->emptyMetrics(),
+                );
+            }
+
+            $currentDepartment = $rowDepartment;
+
+            yield $this->employeeExportRow($row, $department[$rowDepartment] ?? '');
+        }
+
+        if ($currentDepartment !== null) {
+            yield $this->subtotalExportRow(
+                $department[$currentDepartment] ?? '',
+                $subtotals[$currentDepartment] ?? $this->emptyMetrics(),
+            );
+        }
+    }
+
+    /**
+     * Mengubah satu baris rekap pegawai menjadi sel CSV.
+     *
+     * @param array<string, mixed> $row            baris metrik dari repository
+     * @param string               $departmentName nama departemen baris
+     *
+     * @return list<string> sel CSV berurutan sesuai header
+     */
+    private function employeeExportRow(array $row, string $departmentName): array
+    {
+        $name = $departmentName === '' ? '-' : $departmentName;
+
+        return [
+            (string) ($row['employee_no'] ?? ''),
+            (string) ($row['employee_name'] ?? ''),
+            $name,
+            (string) (int) ($row['scheduled_days'] ?? 0),
+            (string) (int) ($row['present_days'] ?? 0),
+            (string) (int) ($row['late_days'] ?? 0),
+            (string) (int) ($row['late_minutes'] ?? 0),
+            (string) (int) ($row['sick_days'] ?? 0),
+            (string) (int) ($row['permission_days'] ?? 0),
+            (string) (int) ($row['leave_days'] ?? 0),
+            (string) (int) ($row['duty_days'] ?? 0),
+            (string) (int) ($row['absent_days'] ?? 0),
+            (string) (int) ($row['correction_days'] ?? 0),
+            format_duration((int) ($row['work_minutes'] ?? 0)),
+            format_duration((int) ($row['overtime_minutes'] ?? 0)),
+        ];
+    }
+
+    /**
+     * Membuat baris subtotal departemen pada CSV.
+     *
+     * @param string             $departmentName nama departemen
+     * @param array<string, int> $metrics        metrik hasil agregasi SQL
+     *
+     * @return list<string> sel CSV baris subtotal
+     */
+    private function subtotalExportRow(string $departmentName, array $metrics): array
+    {
+        $name = $departmentName === '' ? '-' : $departmentName;
+
+        return [
+            '',
+            'Subtotal',
+            $name,
+            (string) ($metrics['scheduled_days'] ?? 0),
+            (string) ($metrics['present_days'] ?? 0),
+            (string) ($metrics['late_days'] ?? 0),
+            (string) ($metrics['late_minutes'] ?? 0),
+            (string) ($metrics['sick_days'] ?? 0),
+            (string) ($metrics['permission_days'] ?? 0),
+            (string) ($metrics['leave_days'] ?? 0),
+            (string) ($metrics['duty_days'] ?? 0),
+            (string) ($metrics['absent_days'] ?? 0),
+            (string) ($metrics['correction_days'] ?? 0),
+            format_duration($metrics['work_minutes'] ?? 0),
+            format_duration($metrics['overtime_minutes'] ?? 0),
         ];
     }
 

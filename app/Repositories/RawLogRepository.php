@@ -88,6 +88,41 @@ final class RawLogRepository
     }
 
     /**
+     * Mengalirkan seluruh tap pada satu tanggal sesuai filter, per potongan.
+     *
+     * Dipakai export CSV agar hanya satu potongan baris berada di memori pada
+     * satu waktu. Pengurutan dan filter sama dengan halaman laporan sehingga
+     * isi CSV konsisten dengan tampilan.
+     *
+     * @param string   $date      tanggal tap `Y-m-d`
+     * @param int|null $deviceId  ID mesin, atau null untuk semua mesin
+     * @param string   $pin       PIN mesin yang dicari, atau string kosong untuk semua
+     * @param int      $batchSize jumlah baris per potongan (minimal 1)
+     *
+     * @return iterable<int, array<string, mixed>> baris laporan satu per satu
+     */
+    public function iterateForDate(
+        string $date,
+        ?int $deviceId,
+        string $pin,
+        int $batchSize = 1000,
+    ): iterable {
+        $batchSize = max(1, $batchSize);
+        $offset    = 0;
+
+        do {
+            $rows    = $this->findForDate($date, $deviceId, $pin, $batchSize, $offset);
+            $fetched = count($rows);
+
+            foreach ($rows as $row) {
+                yield $row;
+            }
+
+            $offset += $fetched;
+        } while ($fetched === $batchSize);
+    }
+
+    /**
      * Menerapkan filter tanggal, mesin, dan PIN pada builder laporan.
      *
      * Rentang waktu dipakai alih-alih `DATE(punch_time)` agar indeks

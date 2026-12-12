@@ -58,6 +58,90 @@ final class SummaryReportRepository
      */
     public function findEmployeeSummaries(string $start, string $end, ?int $departmentId): array
     {
+        $rows = $this->employeeQuery($start, $end, $departmentId)
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mengambil satu potongan rekap pegawai untuk export CSV.
+     *
+     * @param string   $start        tanggal awal periode `Y-m-d`
+     * @param string   $end          tanggal akhir periode `Y-m-d`
+     * @param int|null $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int      $limit        jumlah baris maksimum
+     * @param int      $offset       jumlah baris yang dilewati
+     *
+     * @return list<array<string, mixed>> baris metrik per pegawai
+     */
+    public function findEmployeeSummariesPage(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        int $limit,
+        int $offset,
+    ): array {
+        $rows = $this->employeeQuery($start, $end, $departmentId)
+            ->limit(max(1, $limit), max(0, $offset))
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mengalirkan rekap pegawai per potongan untuk export CSV.
+     *
+     * Hanya satu potongan baris yang berada di memori pada satu waktu, dan
+     * urutannya sama dengan halaman laporan (departemen lalu nama pegawai).
+     *
+     * @param string   $start        tanggal awal periode `Y-m-d`
+     * @param string   $end          tanggal akhir periode `Y-m-d`
+     * @param int|null $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int      $batchSize    jumlah baris per potongan (minimal 1)
+     *
+     * @return iterable<int, array<string, mixed>> baris metrik satu per satu
+     */
+    public function iterateEmployeeSummaries(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        int $batchSize = 1000,
+    ): iterable {
+        $batchSize = max(1, $batchSize);
+        $offset    = 0;
+
+        do {
+            $rows = $this->findEmployeeSummariesPage(
+                $start,
+                $end,
+                $departmentId,
+                $batchSize,
+                $offset,
+            );
+            $fetched = count($rows);
+
+            foreach ($rows as $row) {
+                yield $row;
+            }
+
+            $offset += $fetched;
+        } while ($fetched === $batchSize);
+    }
+
+    /**
+     * Menyusun query rekap pegawai beserta filter dan urutannya.
+     *
+     * @param string   $start        tanggal awal periode `Y-m-d`
+     * @param string   $end          tanggal akhir periode `Y-m-d`
+     * @param int|null $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     *
+     * @return BaseBuilder<BaseConnection<mixed, mixed>> query rekap pegawai
+     */
+    private function employeeQuery(string $start, string $end, ?int $departmentId): BaseBuilder
+    {
         $builder = $this->baseQuery()
             ->select(self::EMPLOYEE_COLUMNS, false)
             ->select($this->metricColumns(), false)
@@ -68,9 +152,7 @@ final class SummaryReportRepository
 
         $this->applyFilters($builder, $start, $end, $departmentId);
 
-        $rows = $builder->get()->getResultArray();
-
-        return array_map(static fn (array $row): array => (array) $row, $rows);
+        return $builder;
     }
 
     /**

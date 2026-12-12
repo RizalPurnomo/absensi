@@ -6,6 +6,8 @@ namespace App\Controllers\Report;
 
 use App\Controllers\BaseController;
 use App\Domain\Attendance\AttendanceStatus;
+use App\Libraries\CsvResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use Config\App;
 use Config\Pager;
 use Config\Services;
@@ -68,6 +70,29 @@ final class AttendanceReportController extends BaseController
             'isSupervisor'   => $isSupervisor,
             'pager'          => $pager,
         ]);
+    }
+
+    /**
+     * Mengunduh Attendance Report periode terpilih sebagai CSV.
+     *
+     * Departemen supervisor tetap dipaksa dari sesi sebelum filter diteruskan,
+     * sehingga berkas tidak dapat memuat departemen lain.
+     *
+     * @return ResponseInterface respons unduhan CSV
+     */
+    public function export(): ResponseInterface
+    {
+        $isSupervisor = $this->isSupervisor();
+        $departmentId = $isSupervisor ? $this->scopeDepartmentId() : $this->selectedDepartmentId();
+
+        return CsvResponse::fromExport(Services::attendanceReportService()->export(
+            $this->getString('period_start'),
+            $this->getString('period_end'),
+            $departmentId,
+            $this->getInt('employee'),
+            $this->getString('status'),
+            $this->now(),
+        ));
     }
 
     /**

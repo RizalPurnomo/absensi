@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers\Report;
 
 use App\Controllers\BaseController;
+use App\Libraries\CsvResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use Config\App;
 use Config\Services;
 use DateTimeImmutable;
@@ -54,6 +56,29 @@ final class SummaryReportController extends BaseController
             'groups'         => $result['groups'],
             'isSupervisor'   => $isSupervisor,
         ]);
+    }
+
+    /**
+     * Mengunduh rekap payroll periode terpilih sebagai CSV.
+     *
+     * Subtotal departemen disisipkan sebagai baris tersendiri sesuai laporan.
+     * Departemen supervisor tetap dipaksa dari sesi sebelum filter diteruskan.
+     *
+     * @return ResponseInterface respons unduhan CSV
+     */
+    public function export(): ResponseInterface
+    {
+        $isSupervisor = $this->isSupervisor();
+        $departmentId = $isSupervisor ? $this->scopeDepartmentId() : $this->selectedDepartmentId();
+
+        return CsvResponse::fromExport(Services::summaryReportService()->export(
+            $this->getString('mode'),
+            $this->getString('month'),
+            $this->getString('period_start'),
+            $this->getString('period_end'),
+            $departmentId,
+            $this->now(),
+        ));
     }
 
     /**

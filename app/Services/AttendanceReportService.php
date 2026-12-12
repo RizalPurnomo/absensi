@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Domain\Attendance\AttendanceStatus;
 use App\Domain\Attendance\PeriodRange;
 use App\Domain\Report\AttendanceDescription;
+use App\Domain\Report\CsvExport;
 use App\Repositories\AttendanceReportRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\EmployeeRepository;
@@ -123,6 +124,118 @@ final class AttendanceReportService
             'status'         => $selectedStatus,
             'departments'    => $this->departments->findAll(),
             'employees'      => $this->employees->findOptions($departmentId),
+        ];
+    }
+
+    /**
+     * Menyiapkan berkas CSV Attendance Report untuk seluruh baris periode.
+     *
+     * Periode dinormalkan dengan aturan yang sama seperti halaman laporan;
+     * baris diambil per potongan sehingga hasil besar tidak ditampung sekaligus.
+     * Kolom Keterangan tetap diturunkan saat export agar konsisten dengan view.
+     *
+     * Aturan bisnis: UI_REPORTS bagian 7.4 (Export CSV, kolom Keterangan turunan).
+     *
+     * @param string|null       $periodStart  tanggal awal `Y-m-d`, atau null
+     * @param string|null       $periodEnd    tanggal akhir `Y-m-d`, atau null
+     * @param int|null          $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|null          $employeeId   ID pegawai, atau null untuk semua
+     * @param string|null       $status       status kehadiran, atau null untuk semua
+     * @param DateTimeImmutable $now          waktu aplikasi untuk periode bawaan
+     *
+     * @return CsvExport nama berkas, header, dan generator baris CSV
+     */
+    public function export(
+        ?string $periodStart,
+        ?string $periodEnd,
+        ?int $departmentId,
+        ?int $employeeId,
+        ?string $status,
+        DateTimeImmutable $now,
+    ): CsvExport {
+        $period             = $this->normalizePeriod($periodStart, $periodEnd, $now);
+        $selectedEmployeeId = $employeeId !== null && $employeeId > 0 ? $employeeId : null;
+        $selectedStatus     = $this->normalizeStatus($status);
+        $start              = $period['range']->start();
+        $end                = $period['range']->end();
+
+        return new CsvExport(
+            'attendance-' . $start . '_' . $end . '.csv',
+            [
+                'Tanggal',
+                'No. Pegawai',
+                'Nama',
+                'Departemen',
+                'Shift',
+                'Jam Masuk',
+                'Jam Pulang',
+                'Status',
+                'Keterangan',
+                'Terlambat (menit)',
+                'Pulang Cepat (menit)',
+                'Durasi Kerja (jam:menit)',
+                'Lembur (jam:menit)',
+            ],
+            $this->exportRows($start, $end, $departmentId, $selectedEmployeeId, $selectedStatus),
+        );
+    }
+
+    /**
+     * Mengalirkan baris CSV Attendance Report satu per satu.
+     *
+     * @param string      $start        tanggal awal periode `Y-m-d`
+     * @param string      $end          tanggal akhir periode `Y-m-d`
+     * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param string      $status       status valid, atau string kosong untuk semua
+     *
+     * @return iterable<int, list<string>> baris CSV siap tulis
+     */
+    private function exportRows(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        ?int $employeeId,
+        string $status,
+    ): iterable {
+        foreach ($this->reports->iterate($start, $end, $departmentId, $employeeId, $status) as $row) {
+            yield $this->exportRow($row);
+        }
+    }
+
+    /**
+     * Mengubah satu baris kehadiran menjadi sel CSV sesuai format tampilan.
+     *
+     * @param array<string, mixed> $row baris laporan dari repository
+     *
+     * @return list<string> sel CSV berurutan sesuai header
+     */
+    private function exportRow(array $row): array
+    {
+        $statusValue = (string) ($row['status'] ?? '');
+        $statusLabel = AttendanceStatus::tryFrom($statusValue)?->label() ?? $statusValue;
+        $description = AttendanceDescription::derive(
+            $statusValue,
+            (int) ($row['late_minutes'] ?? 0),
+            (int) ($row['early_leave_minutes'] ?? 0),
+            isset($row['exception_name']) ? (string) $row['exception_name'] : null,
+            isset($row['holiday_name']) ? (string) $row['holiday_name'] : null,
+        );
+
+        return [
+            format_date(is_string($row['work_date'] ?? null) ? $row['work_date'] : null),
+            (string) ($row['employee_no'] ?? ''),
+            (string) ($row['employee_name'] ?? ''),
+            (string) ($row['department_name'] ?? '-'),
+            (string) ($row['shift_code'] ?? '-'),
+            format_time(is_string($row['first_in'] ?? null) ? $row['first_in'] : null),
+            format_time(is_string($row['last_out'] ?? null) ? $row['last_out'] : null),
+            $statusLabel,
+            $description === '' ? '-' : $description,
+            (string) (int) ($row['late_minutes'] ?? 0),
+            (string) (int) ($row['early_leave_minutes'] ?? 0),
+            format_duration((int) ($row['work_minutes'] ?? 0)),
+            format_duration((int) ($row['overtime_minutes'] ?? 0)),
         ];
     }
 

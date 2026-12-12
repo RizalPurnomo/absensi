@@ -119,6 +119,53 @@ final class AttendanceReportRepository
     }
 
     /**
+     * Mengalirkan seluruh baris Attendance Report pada periode sesuai filter.
+     *
+     * Dipakai export CSV agar tidak memuat seluruh hasil ke memori. Setiap
+     * potongan memakai query yang sama dengan halaman laporan sehingga urutan
+     * baris CSV tetap konsisten.
+     *
+     * @param string      $start        tanggal awal periode `Y-m-d`
+     * @param string      $end          tanggal akhir periode `Y-m-d`
+     * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param string|null $status       status kehadiran, atau null untuk semua
+     * @param int         $batchSize    jumlah baris per potongan (minimal 1)
+     *
+     * @return iterable<int, array<string, mixed>> baris laporan satu per satu
+     */
+    public function iterate(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        ?int $employeeId,
+        ?string $status,
+        int $batchSize = 1000,
+    ): iterable {
+        $batchSize = max(1, $batchSize);
+        $offset    = 0;
+
+        do {
+            $rows = $this->findPage(
+                $start,
+                $end,
+                $departmentId,
+                $employeeId,
+                $status,
+                $batchSize,
+                $offset,
+            );
+            $fetched = count($rows);
+
+            foreach ($rows as $row) {
+                yield $row;
+            }
+
+            $offset += $fetched;
+        } while ($fetched === $batchSize);
+    }
+
+    /**
      * Menyusun query dasar baris kehadiran beserta pegawainya.
      *
      * @return BaseBuilder<BaseConnection<mixed, mixed>> query dasar

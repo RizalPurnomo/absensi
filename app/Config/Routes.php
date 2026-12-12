@@ -168,6 +168,7 @@ $routes->post('calculate/unlock/(:num)', 'CalculateController::unlock/$1', ['fil
  */
 $routes->group('reports/raw', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
     $routes->get('/', 'Report\RawDataController::index');
+    $routes->get('export', 'Report\RawDataController::export');
 });
 
 /**
@@ -179,6 +180,7 @@ $routes->group(
     ['filter' => ['auth', 'role:admin,hr,supervisor']],
     static function (RouteCollection $routes): void {
         $routes->get('/', 'Report\AttendanceReportController::index');
+        $routes->get('export', 'Report\AttendanceReportController::export');
     },
 );
 
@@ -191,6 +193,7 @@ $routes->group(
     ['filter' => ['auth', 'role:admin,hr,supervisor']],
     static function (RouteCollection $routes): void {
         $routes->get('/', 'Report\SummaryReportController::index');
+        $routes->get('export', 'Report\SummaryReportController::export');
     },
 );
 

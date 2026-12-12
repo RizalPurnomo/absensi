@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Device\DeviceStatus;
+use App\Domain\Report\CsvExport;
 use App\Repositories\DeviceRepository;
 use App\Repositories\RawLogRepository;
 use DateTimeImmutable;
@@ -95,6 +97,90 @@ final class RawReportService
             'deviceId'    => $selectedDevice,
             'pin'         => $selectedPin,
             'devices'     => $this->devices->findOptions(),
+        ];
+    }
+
+    /**
+     * Menyiapkan berkas CSV seluruh tap pada satu tanggal sesuai filter.
+     *
+     * Baris diambil per potongan dari repository sehingga export tidak pernah
+     * memuat seluruh log ke memori. Format tanggal dan jam mengikuti aturan
+     * tampilan laporan.
+     *
+     * Aturan bisnis: UI_REPORTS bagian 7.4 (Export CSV).
+     *
+     * @param string|null       $date     tanggal filter `Y-m-d`, atau null
+     * @param int|null          $deviceId ID mesin, atau null untuk semua
+     * @param string|null       $pin      PIN mesin, atau null/string kosong untuk semua
+     * @param DateTimeImmutable $now      waktu aplikasi untuk tanggal bawaan
+     *
+     * @return CsvExport nama berkas, header, dan generator baris CSV
+     */
+    public function export(
+        ?string $date,
+        ?int $deviceId,
+        ?string $pin,
+        DateTimeImmutable $now,
+    ): CsvExport {
+        $normalizedDate = $this->normalizeDate($date, $now);
+        $selectedPin    = trim((string) $pin);
+        $selectedDevice = $deviceId !== null && $deviceId > 0 ? $deviceId : null;
+
+        return new CsvExport(
+            'raw-data-' . $normalizedDate['date'] . '.csv',
+            [
+                'Waktu Tap',
+                'Mesin',
+                'PIN',
+                'Nama Pegawai',
+                'Status Mesin',
+                'Verify',
+                'Diterima Pada',
+            ],
+            $this->exportRows($normalizedDate['date'], $selectedDevice, $selectedPin),
+        );
+    }
+
+    /**
+     * Mengalirkan baris CSV Raw Data satu per satu.
+     *
+     * @param string   $date     tanggal tap `Y-m-d`
+     * @param int|null $deviceId ID mesin, atau null untuk semua
+     * @param string   $pin      PIN mesin, atau string kosong untuk semua
+     *
+     * @return iterable<int, list<string>> baris CSV siap tulis
+     */
+    private function exportRows(string $date, ?int $deviceId, string $pin): iterable
+    {
+        foreach ($this->logs->iterateForDate($date, $deviceId, $pin) as $row) {
+            yield $this->exportRow($row);
+        }
+    }
+
+    /**
+     * Mengubah satu baris laporan menjadi sel CSV sesuai format tampilan.
+     *
+     * @param array<string, mixed> $row baris laporan dari repository
+     *
+     * @return list<string> sel CSV berurutan sesuai header
+     */
+    private function exportRow(array $row): array
+    {
+        $deviceName  = trim((string) ($row['device_name'] ?? ''));
+        $serial      = (string) ($row['serial_number'] ?? '');
+        $deviceLabel = $deviceName === '' ? $serial : $deviceName;
+        $statusValue = (string) ($row['device_status'] ?? '');
+        $statusLabel = DeviceStatus::tryFrom($statusValue)?->label() ?? $statusValue;
+        $employee    = $row['employee_name'] ?? null;
+
+        return [
+            format_date(is_string($row['punch_time'] ?? null) ? $row['punch_time'] : null, 'd-m-Y H:i'),
+            $deviceLabel,
+            (string) ($row['pin'] ?? ''),
+            $employee === null ? 'Belum terdaftar' : (string) $employee,
+            $statusLabel,
+            $row['verify_type'] === null ? '' : (string) (int) $row['verify_type'],
+            format_date(is_string($row['received_at'] ?? null) ? $row['received_at'] : null, 'd-m-Y H:i'),
         ];
     }
 

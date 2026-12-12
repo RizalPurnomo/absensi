@@ -49,6 +49,16 @@ $statusBadge = static fn (string $status): string => match ($status) {
     default                       => 'secondary',
 };
 
+$exportQuery = http_build_query(array_filter(
+    [
+        'date'   => $date,
+        'device' => $deviceId,
+        'pin'    => $pin,
+    ],
+    static fn (mixed $value): bool => $value !== null && $value !== '',
+));
+$exportUrl = site_url('reports/raw/export') . ($exportQuery === '' ? '' : '?' . $exportQuery);
+
 $rows = array_map(
     static function (array $row) use ($statusBadge): array {
         $statusValue = (string) ($row['device_status'] ?? '');
@@ -121,7 +131,10 @@ $rows = array_map(
 <div class="card shadow-sm">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span class="fw-semibold">Tap pada <?= esc(format_date($date)) ?></span>
-        <span class="text-body-secondary small"><?= esc((string) $total) ?> baris ditemukan</span>
+        <div class="d-flex align-items-center gap-3">
+            <span class="text-body-secondary small"><?= esc((string) $total) ?> baris ditemukan</span>
+            <a class="btn btn-sm btn-outline-success" href="<?= esc($exportUrl) ?>">Export CSV</a>
+        </div>
     </div>
     <div class="card-body p-0">
         <?= view('components/table', [

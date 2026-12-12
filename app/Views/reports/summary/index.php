@@ -100,6 +100,25 @@ foreach ($groups as $group) {
 }
 
 $periodLabel = format_date($periodStart) . ' s.d. ' . format_date($periodEnd);
+
+$exportParams = ['mode' => $mode];
+
+if ($mode === SummaryReportService::MODE_MONTH) {
+    $exportParams['month'] = $month;
+} else {
+    $exportParams['period_start'] = $periodStart;
+    $exportParams['period_end']   = $periodEnd;
+}
+
+if ($departmentId !== null) {
+    $exportParams['department'] = $departmentId;
+}
+
+$exportQuery = http_build_query(array_filter(
+    $exportParams,
+    static fn (mixed $value): bool => $value !== null && $value !== '',
+));
+$exportUrl = site_url('reports/summary/export') . ($exportQuery === '' ? '' : '?' . $exportQuery);
 ?>
 <?= $this->extend('layouts/app') ?>
 
@@ -162,10 +181,13 @@ $periodLabel = format_date($periodStart) . ' s.d. ' . format_date($periodEnd);
 <div class="card shadow-sm">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span class="fw-semibold">Rekap payroll <?= esc($periodLabel) ?></span>
-        <span class="text-body-secondary small">
-            <?= esc((string) $employeeCount) ?> pegawai,
-            <?= esc((string) count($groups)) ?> departemen
-        </span>
+        <div class="d-flex align-items-center gap-3">
+            <span class="text-body-secondary small">
+                <?= esc((string) $employeeCount) ?> pegawai,
+                <?= esc((string) count($groups)) ?> departemen
+            </span>
+            <a class="btn btn-sm btn-outline-success" href="<?= esc($exportUrl) ?>">Export CSV</a>
+        </div>
     </div>
     <div class="card-body p-0">
         <?= view('components/table', [

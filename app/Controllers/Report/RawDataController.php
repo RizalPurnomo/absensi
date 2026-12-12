@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers\Report;
 
 use App\Controllers\BaseController;
+use App\Libraries\CsvResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use Config\App;
 use Config\Pager;
 use Config\Services;
@@ -52,6 +54,24 @@ final class RawDataController extends BaseController
             'devices'     => $result['devices'],
             'pager'       => $pager,
         ]);
+    }
+
+    /**
+     * Mengunduh seluruh tap pada satu tanggal yang cocok filter sebagai CSV.
+     *
+     * Baris di-stream dari service sehingga tidak bergantung pada paginasi
+     * halaman. Filename memuat tanggal laporan agar mudah dikenali.
+     *
+     * @return ResponseInterface respons unduhan CSV
+     */
+    public function export(): ResponseInterface
+    {
+        return CsvResponse::fromExport(Services::rawReportService()->export(
+            $this->getString('date'),
+            $this->getInt('device'),
+            $this->getString('pin'),
+            $this->now(),
+        ));
     }
 
     /**

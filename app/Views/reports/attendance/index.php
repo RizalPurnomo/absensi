@@ -110,6 +110,18 @@ $rows = array_map(
 );
 
 $periodLabel = format_date($periodStart) . ' s.d. ' . format_date($periodEnd);
+
+$exportQuery = http_build_query(array_filter(
+    [
+        'period_start' => $periodStart,
+        'period_end'   => $periodEnd,
+        'department'   => $departmentId,
+        'employee'     => $employeeId,
+        'status'       => $status,
+    ],
+    static fn (mixed $value): bool => $value !== null && $value !== '',
+));
+$exportUrl = site_url('reports/attendance/export') . ($exportQuery === '' ? '' : '?' . $exportQuery);
 ?>
 <?= $this->extend('layouts/app') ?>
 
@@ -177,7 +189,10 @@ $periodLabel = format_date($periodStart) . ' s.d. ' . format_date($periodEnd);
 <div class="card shadow-sm">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span class="fw-semibold">Kehadiran <?= esc($periodLabel) ?></span>
-        <span class="text-body-secondary small"><?= esc((string) $total) ?> baris ditemukan</span>
+        <div class="d-flex align-items-center gap-3">
+            <span class="text-body-secondary small"><?= esc((string) $total) ?> baris ditemukan</span>
+            <a class="btn btn-sm btn-outline-success" href="<?= esc($exportUrl) ?>">Export CSV</a>
+        </div>
     </div>
     <div class="card-body p-0">
         <?= view('components/table', [
