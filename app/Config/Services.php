@@ -23,6 +23,7 @@ use App\Repositories\ExceptionTypeRepository;
 use App\Repositories\HolidayRepository;
 use App\Repositories\PayrollPeriodRepository;
 use App\Repositories\PinMappingRepository;
+use App\Repositories\RawLogRepository;
 use App\Repositories\SchedulePatternRepository;
 use App\Repositories\ScheduleRepository;
 use App\Repositories\SettingRepository;
@@ -42,6 +43,7 @@ use App\Services\LoginAttemptLimiter;
 use App\Services\NavigationService;
 use App\Services\PinMappingService;
 use App\Services\PolicyFactory;
+use App\Services\RawReportService;
 use App\Services\ScheduleGenerator;
 use App\Services\SchedulePatternService;
 use App\Services\ScheduleService;
@@ -141,6 +143,27 @@ class Services extends BaseService
             new DeviceRepository($connection),
             self::calculationService(),
             new DevicePresence(),
+        );
+    }
+
+    /**
+     * Membuat layanan laporan Raw Data satu tanggal.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return RawReportService layanan filter dan paginasi log tap mentah
+     */
+    public static function rawReportService(bool $getShared = true): RawReportService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('rawReportService');
+        }
+
+        $connection = db_connect();
+
+        return new RawReportService(
+            new RawLogRepository($connection),
+            new DeviceRepository($connection),
         );
     }
 

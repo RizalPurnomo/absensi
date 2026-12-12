@@ -163,6 +163,13 @@ $routes->group('calculate', ['filter' => ['auth', 'role:admin,hr']], static func
 
 $routes->post('calculate/unlock/(:num)', 'CalculateController::unlock/$1', ['filter' => ['auth', 'role:admin']]);
 
+/**
+ * Laporan Raw Data untuk admin dan HR (UI_REPORTS bagian 7.1/7.4).
+ */
+$routes->group('reports/raw', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'Report\RawDataController::index');
+});
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

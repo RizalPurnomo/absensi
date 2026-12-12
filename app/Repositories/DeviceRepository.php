@@ -74,6 +74,23 @@ final class DeviceRepository
     }
 
     /**
+     * Mengambil seluruh device ringkas untuk pilihan filter laporan.
+     *
+     * @return list<array<string, mixed>> device terurut berdasarkan nama
+     */
+    public function findOptions(): array
+    {
+        $rows = $this->db->table('devices')
+            ->select('id, name, serial_number, status')
+            ->orderBy('name', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
      * Mencari satu device berdasarkan ID.
      *
      * @param int $id ID device
