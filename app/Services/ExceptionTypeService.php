@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\ExceptionType\ExceptionTypeDeleteResult;
 use App\Domain\ExceptionType\ExceptionTypeSaveResult;
 use App\Domain\ExceptionType\ExceptionTypeStatusResult;
@@ -35,9 +36,12 @@ final class ExceptionTypeService
 
     /**
      * @param ExceptionTypeRepository $repository akses data jenis exception
+     * @param AuditService            $audit      pencatat jejak audit perubahan
      */
-    public function __construct(private readonly ExceptionTypeRepository $repository)
-    {
+    public function __construct(
+        private readonly ExceptionTypeRepository $repository,
+        private readonly AuditService $audit,
+    ) {
     }
 
     /**
@@ -87,14 +91,18 @@ final class ExceptionTypeService
      *
      * @param array<string, mixed> $input data form jenis exception
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ExceptionTypeSaveResult hasil penyimpanan
      *
      * Contoh: kode `SAKIT` dan nama `Sakit` => Saved.
      */
-    public function create(array $input, DateTimeImmutable $now): ExceptionTypeSaveResult
-    {
-        return $this->persist(null, $input, $now);
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ExceptionTypeSaveResult {
+        return $this->persist(null, $input, $now, $actor ?? AuditActor::system());
     }
 
     /**
@@ -103,16 +111,23 @@ final class ExceptionTypeService
      * @param int                  $id    ID jenis exception
      * @param array<string, mixed> $input data form
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ExceptionTypeSaveResult hasil perubahan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): ExceptionTypeSaveResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ExceptionTypeSaveResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ExceptionTypeSaveResult::NotFound;
         }
 
-        return $this->persist($id, $input, $now);
+        return $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
     }
 
     /**
@@ -121,16 +136,31 @@ final class ExceptionTypeService
      * @param int               $id       ID jenis exception
      * @param bool              $isActive true untuk mengaktifkan
      * @param DateTimeImmutable $now      waktu perubahan
+     * @param AuditActor|null   $actor    pelaku perubahan, atau null untuk proses sistem
      *
      * @return ExceptionTypeStatusResult hasil perubahan status
      */
-    public function setStatus(int $id, bool $isActive, DateTimeImmutable $now): ExceptionTypeStatusResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function setStatus(
+        int $id,
+        bool $isActive,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ExceptionTypeStatusResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ExceptionTypeStatusResult::NotFound;
         }
 
         $this->repository->setActive($id, $isActive, $now->format(self::DATETIME_FORMAT));
+        $this->audit->updated(
+            'exception_types',
+            $id,
+            ['is_active' => $existing['is_active'] ?? null],
+            ['is_active' => $isActive ? 1 : 0],
+            $actor ?? AuditActor::system(),
+            $now,
+        );
 
         return ExceptionTypeStatusResult::Updated;
     }
@@ -141,13 +171,20 @@ final class ExceptionTypeService
      * Aturan bisnis: jenis exception yang sudah dipakai hanya boleh
      * dinonaktifkan.
      *
-     * @param int $id ID jenis exception
+     * @param int               $id    ID jenis exception
+     * @param DateTimeImmutable $now   waktu penghapusan
+     * @param AuditActor|null   $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ExceptionTypeDeleteResult hasil penghapusan
      */
-    public function delete(int $id): ExceptionTypeDeleteResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function delete(
+        int $id,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ExceptionTypeDeleteResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ExceptionTypeDeleteResult::NotFound;
         }
 
@@ -156,6 +193,23 @@ final class ExceptionTypeService
         }
 
         $this->repository->delete($id);
+        $this->audit->deleted(
+            'exception_types',
+            $id,
+            array_intersect_key(
+                $existing,
+                array_flip([
+                    'code',
+                    'name',
+                    'counts_as_present',
+                    'is_paid',
+                    'requires_attachment',
+                    'is_active',
+                ]),
+            ),
+            $actor ?? AuditActor::system(),
+            $now,
+        );
 
         return ExceptionTypeDeleteResult::Deleted;
     }
@@ -163,14 +217,21 @@ final class ExceptionTypeService
     /**
      * Memvalidasi input lalu menyimpan jenis exception baru atau perubahan.
      *
-     * @param int|null             $id    ID yang diubah, atau null untuk membuat baru
-     * @param array<string, mixed> $input data form
-     * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param int|null             $id       ID yang diubah, atau null untuk membuat baru
+     * @param array<string, mixed> $input    data form
+     * @param DateTimeImmutable    $now      waktu penyimpanan
+     * @param AuditActor           $actor    pelaku perubahan
+     * @param array<string, mixed>|null $existing baris lama saat mengubah
      *
      * @return ExceptionTypeSaveResult hasil validasi dan penyimpanan
      */
-    private function persist(?int $id, array $input, DateTimeImmutable $now): ExceptionTypeSaveResult
-    {
+    private function persist(
+        ?int $id,
+        array $input,
+        DateTimeImmutable $now,
+        AuditActor $actor,
+        ?array $existing = null,
+    ): ExceptionTypeSaveResult {
         $code = trim((string) ($input['code'] ?? ''));
         $name = trim((string) ($input['name'] ?? ''));
 
@@ -196,12 +257,16 @@ final class ExceptionTypeService
         ];
 
         if ($id === null) {
-            $this->repository->insert($data + ['created_at' => $now->format(self::DATETIME_FORMAT)]);
+            $newId = $this->repository->insert(
+                $data + ['created_at' => $now->format(self::DATETIME_FORMAT)],
+            );
+            $this->audit->created('exception_types', $newId, $data, $actor, $now);
 
             return ExceptionTypeSaveResult::Saved;
         }
 
         $this->repository->update($id, $data + ['updated_at' => $now->format(self::DATETIME_FORMAT)]);
+        $this->audit->updated('exception_types', $id, $existing ?? [], $data, $actor, $now);
 
         return ExceptionTypeSaveResult::Saved;
     }

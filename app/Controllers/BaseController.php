@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Domain\Audit\AuditActor;
 use CodeIgniter\Controller;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
+use Config\Services;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -43,5 +45,19 @@ abstract class BaseController extends Controller
 
         // Preload any models, libraries, etc, here.
         // $this->session = service('session');
+    }
+
+    /**
+     * Membentuk identitas pelaku audit dari sesi dan alamat IP request.
+     *
+     * @return AuditActor pelaku dengan ID pengguna yang sedang login, atau
+     *                   pelaku sistem bila sesi tidak memuat pengguna
+     */
+    protected function auditActor(): AuditActor
+    {
+        $user = Services::auth()->currentUser();
+        $userId = isset($user['id']) ? (int) $user['id'] : null;
+
+        return new AuditActor($userId, $this->request->getIPAddress());
     }
 }

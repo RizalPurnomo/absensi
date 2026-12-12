@@ -81,7 +81,11 @@ final class DepartmentController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::departmentService()->create($this->formInput(), $this->now());
+        $result = Services::departmentService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === DepartmentSaveResult::Saved) {
             return redirect()
@@ -133,7 +137,12 @@ final class DepartmentController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::departmentService()->update($id, $this->formInput(), $this->now());
+        $result = Services::departmentService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === DepartmentSaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Departemen tidak ditemukan.');
@@ -162,7 +171,7 @@ final class DepartmentController extends BaseController
      */
     public function delete(int $id): RedirectResponse
     {
-        $result = Services::departmentService()->delete($id);
+        $result = Services::departmentService()->delete($id, $this->now(), $this->auditActor());
 
         if ($result === DepartmentDeleteResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Departemen tidak ditemukan.');

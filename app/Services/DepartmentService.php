@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\Department\DepartmentDeleteResult;
 use App\Domain\Department\DepartmentHierarchy;
 use App\Domain\Department\DepartmentSaveResult;
@@ -26,9 +27,12 @@ final class DepartmentService
 
     /**
      * @param DepartmentRepository $repository akses data departemen dan pegawai
+     * @param AuditService         $audit      pencatat jejak audit perubahan
      */
-    public function __construct(private readonly DepartmentRepository $repository)
-    {
+    public function __construct(
+        private readonly DepartmentRepository $repository,
+        private readonly AuditService $audit,
+    ) {
     }
 
     /**
@@ -89,14 +93,18 @@ final class DepartmentService
      *
      * @param array<string, mixed> $input data form: code, name, parent_id, head_employee_id
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return DepartmentSaveResult hasil penyimpanan
      *
      * Contoh: kode `HRD` dengan induk kosong => Saved dan baris baru dibuat.
      */
-    public function create(array $input, DateTimeImmutable $now): DepartmentSaveResult
-    {
-        return $this->persist(null, $input, $now);
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): DepartmentSaveResult {
+        return $this->persist(null, $input, $now, $actor ?? AuditActor::system());
     }
 
     /**
@@ -107,16 +115,23 @@ final class DepartmentService
      * @param int                  $id    ID departemen
      * @param array<string, mixed> $input data form: code, name, parent_id, head_employee_id
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return DepartmentSaveResult hasil perubahan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): DepartmentSaveResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): DepartmentSaveResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return DepartmentSaveResult::NotFound;
         }
 
-        return $this->persist($id, $input, $now);
+        return $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
     }
 
     /**
@@ -126,13 +141,20 @@ final class DepartmentService
      * atau sub-departemen); akun pengguna dan kalender libur juga menahan
      * penghapusan agar foreign key database tidak dilanggar.
      *
-     * @param int $id ID departemen
+     * @param int               $id    ID departemen
+     * @param DateTimeImmutable $now   waktu penghapusan
+     * @param AuditActor|null   $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return DepartmentDeleteResult hasil penghapusan
      */
-    public function delete(int $id): DepartmentDeleteResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function delete(
+        int $id,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): DepartmentDeleteResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return DepartmentDeleteResult::NotFound;
         }
 
@@ -153,6 +175,16 @@ final class DepartmentService
         }
 
         $this->repository->delete($id);
+        $this->audit->deleted(
+            'departments',
+            $id,
+            array_intersect_key(
+                $existing,
+                array_flip(['code', 'name', 'parent_id', 'head_employee_id']),
+            ),
+            $actor ?? AuditActor::system(),
+            $now,
+        );
 
         return DepartmentDeleteResult::Deleted;
     }
@@ -160,14 +192,21 @@ final class DepartmentService
     /**
      * Memvalidasi relasi lalu menyimpan departemen baru atau perubahan.
      *
-     * @param int|null             $id    ID departemen yang diubah, atau null untuk membuat baru
-     * @param array<string, mixed> $input data form
-     * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param int|null             $id       ID departemen yang diubah, atau null untuk membuat baru
+     * @param array<string, mixed> $input    data form
+     * @param DateTimeImmutable    $now      waktu penyimpanan
+     * @param AuditActor           $actor    pelaku perubahan
+     * @param array<string, mixed>|null $existing baris lama saat mengubah
      *
      * @return DepartmentSaveResult hasil validasi dan penyimpanan
      */
-    private function persist(?int $id, array $input, DateTimeImmutable $now): DepartmentSaveResult
-    {
+    private function persist(
+        ?int $id,
+        array $input,
+        DateTimeImmutable $now,
+        AuditActor $actor,
+        ?array $existing = null,
+    ): DepartmentSaveResult {
         $code         = trim((string) ($input['code'] ?? ''));
         $name         = trim((string) ($input['name'] ?? ''));
         $parentId     = $this->nullableId($input['parent_id'] ?? null);
@@ -197,12 +236,16 @@ final class DepartmentService
         ];
 
         if ($id === null) {
-            $this->repository->insert($data + ['created_at' => $now->format(self::DATETIME_FORMAT)]);
+            $newId = $this->repository->insert(
+                $data + ['created_at' => $now->format(self::DATETIME_FORMAT)],
+            );
+            $this->audit->created('departments', $newId, $data, $actor, $now);
 
             return DepartmentSaveResult::Saved;
         }
 
         $this->repository->update($id, $data + ['updated_at' => $now->format(self::DATETIME_FORMAT)]);
+        $this->audit->updated('departments', $id, $existing ?? [], $data, $actor, $now);
 
         return DepartmentSaveResult::Saved;
     }

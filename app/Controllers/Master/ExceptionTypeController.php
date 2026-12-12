@@ -83,7 +83,11 @@ final class ExceptionTypeController extends BaseController
             return $this->backToForm('exceptions/types/new');
         }
 
-        $result = Services::exceptionTypeService()->create($this->formInput(), $this->now());
+        $result = Services::exceptionTypeService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result !== ExceptionTypeSaveResult::Saved) {
             return $this->backToForm('exceptions/types/new', $this->saveErrorMessage($result));
@@ -129,7 +133,12 @@ final class ExceptionTypeController extends BaseController
             return $this->backToForm('exceptions/types/' . $id . '/edit');
         }
 
-        $result = Services::exceptionTypeService()->update($id, $this->formInput(), $this->now());
+        $result = Services::exceptionTypeService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === ExceptionTypeSaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Jenis exception tidak ditemukan.');
@@ -183,7 +192,11 @@ final class ExceptionTypeController extends BaseController
      */
     public function delete(int $id): RedirectResponse
     {
-        $result = Services::exceptionTypeService()->delete($id);
+        $result = Services::exceptionTypeService()->delete(
+            $id,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === ExceptionTypeDeleteResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Jenis exception tidak ditemukan.');
@@ -212,7 +225,12 @@ final class ExceptionTypeController extends BaseController
      */
     private function changeStatus(int $id, bool $isActive): RedirectResponse
     {
-        $result = Services::exceptionTypeService()->setStatus($id, $isActive, $this->now());
+        $result = Services::exceptionTypeService()->setStatus(
+            $id,
+            $isActive,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === ExceptionTypeStatusResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Jenis exception tidak ditemukan.');

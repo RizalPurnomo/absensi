@@ -106,7 +106,11 @@ final class EmployeeController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::employeeService()->create($this->formInput(), $this->now());
+        $result = Services::employeeService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === EmployeeSaveResult::Saved) {
             return redirect()
@@ -158,7 +162,12 @@ final class EmployeeController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::employeeService()->update($id, $this->formInput(), $this->now());
+        $result = Services::employeeService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === EmployeeSaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Pegawai tidak ditemukan.');
@@ -245,7 +254,11 @@ final class EmployeeController extends BaseController
             return $this->importRedirect('Berkas CSV tidak dapat dibaca.');
         }
 
-        $result  = Services::employeeService()->import($content, $this->now());
+        $result  = Services::employeeService()->import(
+            $content,
+            $this->now(),
+            $this->auditActor(),
+        );
         $message = sprintf(
             'Impor selesai: %d baris berhasil, %d baris dilewati.',
             $result->imported,
@@ -309,7 +322,12 @@ final class EmployeeController extends BaseController
      */
     private function changeStatus(int $id, bool $isActive, string $success): RedirectResponse
     {
-        $result = Services::employeeService()->setStatus($id, $isActive, $this->now());
+        $result = Services::employeeService()->setStatus(
+            $id,
+            $isActive,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === EmployeeStatusResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Pegawai tidak ditemukan.');

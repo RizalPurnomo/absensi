@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\Schedule\PatternCycle;
 use App\Domain\Schedule\PatternDeleteResult;
 use App\Domain\Schedule\PatternSaveResult;
@@ -36,9 +37,12 @@ final class SchedulePatternService
 
     /**
      * @param SchedulePatternRepository $repository akses data pola dan komposisi hari
+     * @param AuditService              $audit      pencatat jejak audit perubahan
      */
-    public function __construct(private readonly SchedulePatternRepository $repository)
-    {
+    public function __construct(
+        private readonly SchedulePatternRepository $repository,
+        private readonly AuditService $audit,
+    ) {
     }
 
     /**
@@ -153,22 +157,33 @@ final class SchedulePatternService
      *
      * @param array<string, mixed> $input data form: employee_id, effective_from, effective_to, cycle_days, days
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return PatternSaveResult hasil validasi dan penyimpanan
      *
      * Contoh: pegawai 5, mulai Senin 2026-12-07, siklus 7 => pola mingguan.
      */
-    public function create(array $input, DateTimeImmutable $now): PatternSaveResult
-    {
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): PatternSaveResult {
         $validation = $this->validate($input, null);
 
         if ($validation instanceof PatternSaveResult) {
             return $validation;
         }
 
-        $this->repository->insertWithDays(
+        $newId = $this->repository->insertWithDays(
             $validation['pattern'] + ['created_at' => $now->format(self::DATETIME_FORMAT)],
             $validation['days'],
+        );
+        $this->audit->created(
+            'schedule_patterns',
+            $newId,
+            $validation['pattern'] + ['days' => $validation['days']],
+            $actor ?? AuditActor::system(),
+            $now,
         );
 
         return PatternSaveResult::Saved;
@@ -180,12 +195,19 @@ final class SchedulePatternService
      * @param int                  $id    ID pola
      * @param array<string, mixed> $input data form yang sama dengan create
      * @param DateTimeImmutable    $now   waktu perubahan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return PatternSaveResult hasil validasi dan penyimpanan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): PatternSaveResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): PatternSaveResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return PatternSaveResult::NotFound;
         }
 
@@ -195,10 +217,19 @@ final class SchedulePatternService
             return $validation;
         }
 
+        $oldDays = $this->repository->findDayMap($id);
         $this->repository->updateWithDays(
             $id,
             $validation['pattern'] + ['updated_at' => $now->format(self::DATETIME_FORMAT)],
             $validation['days'],
+        );
+        $this->audit->updated(
+            'schedule_patterns',
+            $id,
+            $this->patternValues($existing, $oldDays),
+            $validation['pattern'] + ['days' => $validation['days']],
+            $actor ?? AuditActor::system(),
+            $now,
         );
 
         return PatternSaveResult::Saved;
@@ -210,19 +241,55 @@ final class SchedulePatternService
      * Jadwal yang sudah pernah digenerate tidak dihapus; generator berikutnya
      * berhenti memperbarui tanggal setelah pola hilang.
      *
-     * @param int $id ID pola
+     * @param int               $id    ID pola
+     * @param DateTimeImmutable $now   waktu penghapusan
+     * @param AuditActor|null   $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return PatternDeleteResult hasil penghapusan
      */
-    public function delete(int $id): PatternDeleteResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function delete(
+        int $id,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): PatternDeleteResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return PatternDeleteResult::NotFound;
         }
 
+        $days = $this->repository->findDayMap($id);
         $this->repository->delete($id);
+        $this->audit->deleted(
+            'schedule_patterns',
+            $id,
+            $this->patternValues($existing, $days),
+            $actor ?? AuditActor::system(),
+            $now,
+        );
 
         return PatternDeleteResult::Deleted;
+    }
+
+    /**
+     * Menyusun nilai pola yang dicatat pada jejak audit.
+     *
+     * @param array<string, mixed>     $pattern baris pola dari repository
+     * @param array<int, int|null>     $days    komposisi shift per indeks hari
+     *
+     * @return array<string, mixed> kolom bisnis pola beserta komposisi hari
+     */
+    private function patternValues(array $pattern, array $days): array
+    {
+        return [
+            'employee_id'    => (int) $pattern['employee_id'],
+            'effective_from' => (string) $pattern['effective_from'],
+            'effective_to'   => $pattern['effective_to'] === null
+                ? null
+                : (string) $pattern['effective_to'],
+            'cycle_days'     => (int) $pattern['cycle_days'],
+            'days'           => $days,
+        ];
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\Employee\EmployeeImportResult;
 use App\Domain\Employee\EmployeeSaveResult;
 use App\Domain\Employee\EmployeeStatusResult;
@@ -75,9 +76,12 @@ final class EmployeeService
 
     /**
      * @param EmployeeRepository $repository akses data pegawai dan departemen
+     * @param AuditService       $audit      pencatat jejak audit perubahan
      */
-    public function __construct(private readonly EmployeeRepository $repository)
-    {
+    public function __construct(
+        private readonly EmployeeRepository $repository,
+        private readonly AuditService $audit,
+    ) {
     }
 
     /**
@@ -148,14 +152,18 @@ final class EmployeeService
      *
      * @param array<string, mixed> $input data form pegawai
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return EmployeeSaveResult hasil penyimpanan
      *
      * Contoh: nomor `E001` dan PIN `1001` yang belum dipakai => Saved.
      */
-    public function create(array $input, DateTimeImmutable $now): EmployeeSaveResult
-    {
-        return $this->persist(null, $input, $now);
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): EmployeeSaveResult {
+        return $this->persist(null, $input, $now, $actor ?? AuditActor::system());
     }
 
     /**
@@ -164,16 +172,23 @@ final class EmployeeService
      * @param int                  $id    ID pegawai
      * @param array<string, mixed> $input data form pegawai
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return EmployeeSaveResult hasil perubahan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): EmployeeSaveResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): EmployeeSaveResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return EmployeeSaveResult::NotFound;
         }
 
-        return $this->persist($id, $input, $now);
+        return $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
     }
 
     /**
@@ -184,19 +199,31 @@ final class EmployeeService
      * @param int               $id       ID pegawai
      * @param bool              $isActive true untuk mengaktifkan, false untuk menonaktifkan
      * @param DateTimeImmutable $now      waktu perubahan
+     * @param AuditActor|null   $actor    pelaku perubahan, atau null untuk proses sistem
      *
      * @return EmployeeStatusResult hasil perubahan status
      */
-    public function setStatus(int $id, bool $isActive, DateTimeImmutable $now): EmployeeStatusResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function setStatus(
+        int $id,
+        bool $isActive,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): EmployeeStatusResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return EmployeeStatusResult::NotFound;
         }
 
-        $this->repository->setStatus(
+        $status = $isActive ? 'active' : 'inactive';
+        $this->repository->setStatus($id, $status, $now->format(self::DATETIME_FORMAT));
+        $this->audit->updated(
+            'employees',
             $id,
-            $isActive ? 'active' : 'inactive',
-            $now->format(self::DATETIME_FORMAT),
+            ['status' => $existing['status'] ?? null],
+            ['status' => $status],
+            $actor ?? AuditActor::system(),
+            $now,
         );
 
         return EmployeeStatusResult::Updated;
@@ -211,14 +238,18 @@ final class EmployeeService
      *
      * @param string            $content isi berkas CSV (UTF-8)
      * @param DateTimeImmutable $now     waktu penyimpanan
+     * @param AuditActor|null   $actor   pelaku perubahan, atau null untuk proses sistem
      *
      * @return EmployeeImportResult ringkasan jumlah berhasil dan rincian error
      *
      * Contoh: baris `E001` valid dan baris `E002` memakai departemen tak
      * dikenal => imported 1, skipped 1, errors berisi nomor baris `E002`.
      */
-    public function import(string $content, DateTimeImmutable $now): EmployeeImportResult
-    {
+    public function import(
+        string $content,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): EmployeeImportResult {
         $parsed   = $this->parseCsv($content);
         $errors   = $parsed['errors'];
         $imported = 0;
@@ -245,7 +276,7 @@ final class EmployeeService
                 continue;
             }
 
-            $result = $this->create($this->importPayload($fields, $departmentId), $now);
+            $result = $this->create($this->importPayload($fields, $departmentId), $now, $actor);
 
             if ($result !== EmployeeSaveResult::Saved) {
                 $errors[] = $this->importError(
@@ -266,14 +297,21 @@ final class EmployeeService
     /**
      * Memvalidasi relasi lalu menyimpan pegawai baru atau perubahan.
      *
-     * @param int|null             $id    ID pegawai yang diubah, atau null untuk membuat baru
-     * @param array<string, mixed> $input data form
-     * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param int|null             $id       ID pegawai yang diubah, atau null untuk membuat baru
+     * @param array<string, mixed> $input    data form
+     * @param DateTimeImmutable    $now      waktu penyimpanan
+     * @param AuditActor           $actor    pelaku perubahan
+     * @param array<string, mixed>|null $existing baris lama saat mengubah
      *
      * @return EmployeeSaveResult hasil validasi dan penyimpanan
      */
-    private function persist(?int $id, array $input, DateTimeImmutable $now): EmployeeSaveResult
-    {
+    private function persist(
+        ?int $id,
+        array $input,
+        DateTimeImmutable $now,
+        AuditActor $actor,
+        ?array $existing = null,
+    ): EmployeeSaveResult {
         $employeeNo   = trim((string) ($input['employee_no'] ?? ''));
         $pin          = trim((string) ($input['pin'] ?? ''));
         $nik          = $this->nullableString($input['nik'] ?? null);
@@ -315,10 +353,17 @@ final class EmployeeService
         ];
 
         if ($id === null) {
-            $this->repository->insert($data + [
+            $newId = $this->repository->insert($data + [
                 'status'     => 'active',
                 'created_at' => $now->format(self::DATETIME_FORMAT),
             ]);
+            $this->audit->created(
+                'employees',
+                $newId,
+                $data + ['status' => 'active'],
+                $actor,
+                $now,
+            );
 
             return EmployeeSaveResult::Saved;
         }
@@ -326,6 +371,7 @@ final class EmployeeService
         $this->repository->update($id, $data + [
             'updated_at' => $now->format(self::DATETIME_FORMAT),
         ]);
+        $this->audit->updated('employees', $id, $existing ?? [], $data, $actor, $now);
 
         return EmployeeSaveResult::Saved;
     }

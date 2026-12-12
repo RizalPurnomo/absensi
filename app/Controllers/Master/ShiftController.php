@@ -92,7 +92,11 @@ final class ShiftController extends BaseController
             return $this->backToForm('shifts/new');
         }
 
-        $result = Services::shiftService()->create($this->formInput(), $this->now());
+        $result = Services::shiftService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result !== ShiftSaveResult::Saved) {
             return $this->backToForm('shifts/new', $this->saveErrorMessage($result));
@@ -138,7 +142,12 @@ final class ShiftController extends BaseController
             return $this->backToForm('shifts/' . $id . '/edit');
         }
 
-        $result = Services::shiftService()->update($id, $this->formInput(), $this->now());
+        $result = Services::shiftService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === ShiftSaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Shift tidak ditemukan.');
@@ -192,7 +201,7 @@ final class ShiftController extends BaseController
      */
     public function delete(int $id): RedirectResponse
     {
-        $result = Services::shiftService()->delete($id);
+        $result = Services::shiftService()->delete($id, $this->now(), $this->auditActor());
 
         if ($result === ShiftDeleteResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Shift tidak ditemukan.');
@@ -221,7 +230,12 @@ final class ShiftController extends BaseController
      */
     private function changeStatus(int $id, bool $isActive): RedirectResponse
     {
-        $result = Services::shiftService()->setStatus($id, $isActive, $this->now());
+        $result = Services::shiftService()->setStatus(
+            $id,
+            $isActive,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === ShiftStatusResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Shift tidak ditemukan.');

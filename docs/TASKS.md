@@ -46,7 +46,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 
 ### Fase 6 — Penyelesaian
 
-- [ ] **T-027 Audit log.** Helper audit untuk perubahan master, override, kunci periode, settings. _Acceptance:_ tiap aksi tercatat dengan nilai lama/baru dan user.
+- [x] **T-027 Audit log.** Helper audit untuk perubahan master, override, kunci periode, settings. _Acceptance:_ tiap aksi tercatat dengan nilai lama/baru dan user.
 - [ ] **T-028 Halaman Settings.** Edit nilai `settings` dengan validasi (mis. `late_mode` hanya `from_start`/`excess_only`). _Acceptance:_ perubahan memengaruhi hitung ulang berikutnya; tercatat di audit.
 - [ ] **T-029 Dashboard.** Kartu sesuai §7.3. _Acceptance:_ data sesuai query; tampil < 2 detik.
 - [ ] **T-030 Hardening dan dokumen operasional.** Jalankan checklist AGENTS §1.6, rate limit ADMS, header keamanan, tulis `docs/DEPLOY.md` (vhost Apache, cron, backup, restore). _Acceptance:_ semua checklist tercentang; uji push 500 baris ADMS < 1 detik; pembaruan `docs/ARCHITECTURE.md` bila ada penyimpangan.

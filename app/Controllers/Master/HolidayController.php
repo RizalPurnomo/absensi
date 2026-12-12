@@ -96,7 +96,11 @@ final class HolidayController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::holidayService()->create($this->formInput(), $this->now());
+        $result = Services::holidayService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === HolidaySaveResult::Saved) {
             return redirect()
@@ -148,7 +152,12 @@ final class HolidayController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::holidayService()->update($id, $this->formInput(), $this->now());
+        $result = Services::holidayService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === HolidaySaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Hari libur tidak ditemukan.');
@@ -177,7 +186,11 @@ final class HolidayController extends BaseController
      */
     public function delete(int $id): RedirectResponse
     {
-        $result = Services::holidayService()->delete($id, $this->now());
+        $result = Services::holidayService()->delete(
+            $id,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === HolidayDeleteResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Hari libur tidak ditemukan.');

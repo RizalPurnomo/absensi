@@ -9,7 +9,6 @@ use App\Domain\Attendance\AttendanceStatus;
 use App\Domain\Attendance\PayrollPeriodResult;
 use App\Domain\Attendance\PeriodRange;
 use App\Repositories\AttendanceDailyRepository;
-use App\Repositories\AuditLogRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\CalculationRunRepository;
 use App\Repositories\DepartmentRepository;
@@ -70,7 +69,7 @@ final class CalculateService
      * @param CalculationQueueRepository $queue        jumlah antrian yang masih tertunda
      * @param CalculationRunRepository   $runs         riwayat eksekusi kalkulasi
      * @param PayrollPeriodRepository    $periods      periode payroll dan status kuncinya
-     * @param AuditLogRepository         $audit        jejak audit override dan penguncian
+     * @param AuditService               $audit        jejak audit override dan penguncian
      * @param CalculationService         $calculation  penambahan pasangan ke antrian
      * @param BaseConnection<mixed, mixed> $db         koneksi untuk transaksi kunci periode
      */
@@ -81,7 +80,7 @@ final class CalculateService
         private readonly CalculationQueueRepository $queue,
         private readonly CalculationRunRepository $runs,
         private readonly PayrollPeriodRepository $periods,
-        private readonly AuditLogRepository $audit,
+        private readonly AuditService $audit,
         private readonly CalculationService $calculation,
         private readonly BaseConnection $db,
     ) {

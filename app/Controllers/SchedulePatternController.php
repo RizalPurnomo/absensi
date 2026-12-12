@@ -86,7 +86,11 @@ final class SchedulePatternController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::schedulePatternService()->create($this->formInput(), $this->now());
+        $result = Services::schedulePatternService()->create(
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result !== PatternSaveResult::Saved) {
             return redirect()
@@ -138,7 +142,12 @@ final class SchedulePatternController extends BaseController
                 ->with('errors', $this->validator->getErrors());
         }
 
-        $result = Services::schedulePatternService()->update($id, $this->formInput(), $this->now());
+        $result = Services::schedulePatternService()->update(
+            $id,
+            $this->formInput(),
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === PatternSaveResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Pola jadwal tidak ditemukan.');
@@ -170,7 +179,11 @@ final class SchedulePatternController extends BaseController
      */
     public function delete(int $id): RedirectResponse
     {
-        $result = Services::schedulePatternService()->delete($id);
+        $result = Services::schedulePatternService()->delete(
+            $id,
+            $this->now(),
+            $this->auditActor(),
+        );
 
         if ($result === PatternDeleteResult::NotFound) {
             throw PageNotFoundException::forPageNotFound('Pola jadwal tidak ditemukan.');

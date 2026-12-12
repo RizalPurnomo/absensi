@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\Holiday\HolidayDeleteResult;
 use App\Domain\Holiday\HolidaySaveResult;
 use App\Domain\Holiday\HolidayType;
@@ -36,10 +37,12 @@ final class HolidayService
     /**
      * @param HolidayRepository  $repository  akses data hari libur dan pegawai
      * @param CalculationService $calculation pengantre hitung ulang kehadiran
+     * @param AuditService       $audit       pencatat jejak audit perubahan
      */
     public function __construct(
         private readonly HolidayRepository $repository,
         private readonly CalculationService $calculation,
+        private readonly AuditService $audit,
     ) {
     }
 
@@ -115,15 +118,19 @@ final class HolidayService
      *
      * @param array<string, mixed> $input data form: holiday_date, name, type, department_id
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return HolidaySaveResult hasil penyimpanan
      *
      * Contoh: libur nasional 2026-12-25 untuk semua departemen => Saved dan
      * seluruh pegawai aktif pada tanggal itu masuk antrian.
      */
-    public function create(array $input, DateTimeImmutable $now): HolidaySaveResult
-    {
-        $outcome = $this->persist(null, $input, $now);
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): HolidaySaveResult {
+        $outcome = $this->persist(null, $input, $now, $actor ?? AuditActor::system());
 
         if ($outcome['result'] === HolidaySaveResult::Saved && $outcome['date'] !== null) {
             $this->enqueueAffected($outcome['date'], $outcome['departmentId'], $now);
@@ -141,18 +148,29 @@ final class HolidayService
      * @param int                  $id    ID hari libur
      * @param array<string, mixed> $input data form
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return HolidaySaveResult hasil perubahan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): HolidaySaveResult
-    {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): HolidaySaveResult {
         $existing = $this->repository->findById($id);
 
         if ($existing === null) {
             return HolidaySaveResult::NotFound;
         }
 
-        $outcome = $this->persist($id, $input, $now);
+        $outcome = $this->persist(
+            $id,
+            $input,
+            $now,
+            $actor ?? AuditActor::system(),
+            $existing,
+        );
 
         if ($outcome['result'] !== HolidaySaveResult::Saved || $outcome['date'] === null) {
             return $outcome['result'];
@@ -171,13 +189,17 @@ final class HolidayService
     /**
      * Menghapus hari libur lalu mengantrekan hitung ulang tanggal tersebut.
      *
-     * @param int               $id  ID hari libur
-     * @param DateTimeImmutable $now waktu penghapusan
+     * @param int               $id    ID hari libur
+     * @param DateTimeImmutable $now   waktu penghapusan
+     * @param AuditActor|null   $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return HolidayDeleteResult hasil penghapusan
      */
-    public function delete(int $id, DateTimeImmutable $now): HolidayDeleteResult
-    {
+    public function delete(
+        int $id,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): HolidayDeleteResult {
         $existing = $this->repository->findById($id);
 
         if ($existing === null) {
@@ -185,6 +207,16 @@ final class HolidayService
         }
 
         $this->repository->delete($id);
+        $this->audit->deleted(
+            'holidays',
+            $id,
+            array_intersect_key(
+                $existing,
+                array_flip(['holiday_date', 'name', 'type', 'department_id']),
+            ),
+            $actor ?? AuditActor::system(),
+            $now,
+        );
         $this->enqueueAffected(
             (string) $existing['holiday_date'],
             $this->nullableId($existing['department_id'] ?? null),
@@ -197,14 +229,21 @@ final class HolidayService
     /**
      * Memvalidasi input lalu menyimpan hari libur baru atau perubahan.
      *
-     * @param int|null             $id    ID yang diubah, atau null untuk membuat baru
-     * @param array<string, mixed> $input data form
-     * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param int|null             $id       ID yang diubah, atau null untuk membuat baru
+     * @param array<string, mixed> $input    data form
+     * @param DateTimeImmutable    $now      waktu penyimpanan
+     * @param AuditActor           $actor    pelaku perubahan
+     * @param array<string, mixed>|null $existing baris lama saat mengubah
      *
      * @return array{result: HolidaySaveResult, date: string|null, departmentId: int|null}
      */
-    private function persist(?int $id, array $input, DateTimeImmutable $now): array
-    {
+    private function persist(
+        ?int $id,
+        array $input,
+        DateTimeImmutable $now,
+        AuditActor $actor,
+        ?array $existing = null,
+    ): array {
         $date         = $this->parseDate($input['holiday_date'] ?? null);
         $name         = trim((string) ($input['name'] ?? ''));
         $type         = HolidayType::tryFrom(trim((string) ($input['type'] ?? '')));
@@ -232,9 +271,13 @@ final class HolidayService
         ];
 
         if ($id === null) {
-            $this->repository->insert($data + ['created_at' => $now->format(self::DATETIME_FORMAT)]);
+            $newId = $this->repository->insert(
+                $data + ['created_at' => $now->format(self::DATETIME_FORMAT)],
+            );
+            $this->audit->created('holidays', $newId, $data, $actor, $now);
         } else {
             $this->repository->update($id, $data + ['updated_at' => $now->format(self::DATETIME_FORMAT)]);
+            $this->audit->updated('holidays', $id, $existing ?? [], $data, $actor, $now);
         }
 
         return [

@@ -32,6 +32,7 @@ use App\Repositories\ShiftRepository;
 use App\Repositories\SummaryReportRepository;
 use App\Services\AdmsService;
 use App\Services\AttendanceReportService;
+use App\Services\AuditService;
 use App\Services\AuthService;
 use App\Services\CalculateService;
 use App\Services\CalculationService;
@@ -236,6 +237,22 @@ class Services extends BaseService
     }
 
     /**
+     * Membuat helper pencatatan jejak audit.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return AuditService helper create/update/delete dan aksi khusus audit
+     */
+    public static function auditService(bool $getShared = true): AuditService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('auditService');
+        }
+
+        return new AuditService(new AuditLogRepository(db_connect()));
+    }
+
+    /**
      * Membuat layanan master departemen.
      *
      * @param bool $getShared true untuk memakai instance bersama
@@ -248,7 +265,10 @@ class Services extends BaseService
             return static::getSharedInstance('departmentService');
         }
 
-        return new DepartmentService(new DepartmentRepository(db_connect()));
+        return new DepartmentService(
+            new DepartmentRepository(db_connect()),
+            self::auditService(),
+        );
     }
 
     /**
@@ -264,7 +284,10 @@ class Services extends BaseService
             return static::getSharedInstance('employeeService');
         }
 
-        return new EmployeeService(new EmployeeRepository(db_connect()));
+        return new EmployeeService(
+            new EmployeeRepository(db_connect()),
+            self::auditService(),
+        );
     }
 
     /**
@@ -285,6 +308,7 @@ class Services extends BaseService
         return new HolidayService(
             new HolidayRepository($connection),
             self::calculationService(),
+            self::auditService(),
         );
     }
 
@@ -306,6 +330,7 @@ class Services extends BaseService
         return new ShiftService(
             new ShiftRepository($connection),
             self::calculationService(),
+            self::auditService(),
         );
     }
 
@@ -322,7 +347,10 @@ class Services extends BaseService
             return static::getSharedInstance('exceptionTypeService');
         }
 
-        return new ExceptionTypeService(new ExceptionTypeRepository(db_connect()));
+        return new ExceptionTypeService(
+            new ExceptionTypeRepository(db_connect()),
+            self::auditService(),
+        );
     }
 
     /**
@@ -380,7 +408,10 @@ class Services extends BaseService
             return static::getSharedInstance('schedulePatternService');
         }
 
-        return new SchedulePatternService(new SchedulePatternRepository(db_connect()));
+        return new SchedulePatternService(
+            new SchedulePatternRepository(db_connect()),
+            self::auditService(),
+        );
     }
 
     /**
@@ -471,7 +502,7 @@ class Services extends BaseService
             new CalculationQueueRepository($connection),
             new CalculationRunRepository($connection),
             new PayrollPeriodRepository($connection),
-            new AuditLogRepository($connection),
+            self::auditService(),
             self::calculationService(),
             $connection,
         );

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Audit\AuditActor;
 use App\Domain\Shift\ShiftDeleteResult;
 use App\Domain\Shift\ShiftSaveResult;
 use App\Domain\Shift\ShiftStatusResult;
@@ -46,13 +47,34 @@ final class ShiftService
     /** Jumlah menit dalam satu hari untuk pergeseran shift lintas hari. */
     private const MINUTES_PER_DAY = 1440;
 
+    /** Kolom bisnis shift yang dicatat saat baris dihapus. */
+    private const AUDIT_FIELDS = [
+        'code',
+        'name',
+        'start_time',
+        'end_time',
+        'is_overnight',
+        'checkin_open_before_min',
+        'checkout_close_after_min',
+        'late_tolerance_min',
+        'early_leave_tolerance_min',
+        'break_start',
+        'break_duration_min',
+        'min_work_min',
+        'overtime_min_min',
+        'overtime_step_min',
+        'is_active',
+    ];
+
     /**
      * @param ShiftRepository    $repository  akses data shift dan jadwal
      * @param CalculationService $calculation pengantre hitung ulang kehadiran
+     * @param AuditService       $audit       pencatat jejak audit perubahan
      */
     public function __construct(
         private readonly ShiftRepository $repository,
         private readonly CalculationService $calculation,
+        private readonly AuditService $audit,
     ) {
     }
 
@@ -111,15 +133,19 @@ final class ShiftService
      *
      * @param array<string, mixed> $input data form shift
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ShiftSaveResult hasil penyimpanan
      *
      * Contoh: `08:00`-`16:00` tanpa lintas hari dengan istirahat 12:00 selama
      * 60 menit => Saved.
      */
-    public function create(array $input, DateTimeImmutable $now): ShiftSaveResult
-    {
-        return $this->persist(null, $input, $now);
+    public function create(
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ShiftSaveResult {
+        return $this->persist(null, $input, $now, $actor ?? AuditActor::system());
     }
 
     /**
@@ -128,16 +154,23 @@ final class ShiftService
      * @param int                  $id    ID shift
      * @param array<string, mixed> $input data form shift
      * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param AuditActor|null      $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ShiftSaveResult hasil perubahan
      */
-    public function update(int $id, array $input, DateTimeImmutable $now): ShiftSaveResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function update(
+        int $id,
+        array $input,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ShiftSaveResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ShiftSaveResult::NotFound;
         }
 
-        $result = $this->persist($id, $input, $now);
+        $result = $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
 
         if ($result === ShiftSaveResult::Saved) {
             $this->enqueueAffectedSchedules($id, $now);
@@ -152,16 +185,31 @@ final class ShiftService
      * @param int               $id       ID shift
      * @param bool              $isActive true untuk mengaktifkan
      * @param DateTimeImmutable $now      waktu perubahan
+     * @param AuditActor|null   $actor    pelaku perubahan, atau null untuk proses sistem
      *
      * @return ShiftStatusResult hasil perubahan status
      */
-    public function setStatus(int $id, bool $isActive, DateTimeImmutable $now): ShiftStatusResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function setStatus(
+        int $id,
+        bool $isActive,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ShiftStatusResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ShiftStatusResult::NotFound;
         }
 
         $this->repository->setActive($id, $isActive, $now->format(self::DATETIME_FORMAT));
+        $this->audit->updated(
+            'shifts',
+            $id,
+            ['is_active' => $existing['is_active'] ?? null],
+            ['is_active' => $isActive ? 1 : 0],
+            $actor ?? AuditActor::system(),
+            $now,
+        );
         $this->enqueueAffectedSchedules($id, $now);
 
         return ShiftStatusResult::Updated;
@@ -173,13 +221,20 @@ final class ShiftService
      * Aturan bisnis: T-012 (shift yang dipakai tidak dapat dihapus, hanya
      * dinonaktifkan).
      *
-     * @param int $id ID shift
+     * @param int               $id    ID shift
+     * @param DateTimeImmutable $now   waktu penghapusan
+     * @param AuditActor|null   $actor pelaku perubahan, atau null untuk proses sistem
      *
      * @return ShiftDeleteResult hasil penghapusan
      */
-    public function delete(int $id): ShiftDeleteResult
-    {
-        if ($this->repository->findById($id) === null) {
+    public function delete(
+        int $id,
+        DateTimeImmutable $now,
+        ?AuditActor $actor = null,
+    ): ShiftDeleteResult {
+        $existing = $this->repository->findById($id);
+
+        if ($existing === null) {
             return ShiftDeleteResult::NotFound;
         }
 
@@ -188,6 +243,13 @@ final class ShiftService
         }
 
         $this->repository->delete($id);
+        $this->audit->deleted(
+            'shifts',
+            $id,
+            array_intersect_key($existing, array_flip(self::AUDIT_FIELDS)),
+            $actor ?? AuditActor::system(),
+            $now,
+        );
 
         return ShiftDeleteResult::Deleted;
     }
@@ -195,14 +257,21 @@ final class ShiftService
     /**
      * Memvalidasi input lalu menyimpan shift baru atau perubahan.
      *
-     * @param int|null             $id    ID shift yang diubah, atau null untuk membuat baru
-     * @param array<string, mixed> $input data form shift
-     * @param DateTimeImmutable    $now   waktu penyimpanan
+     * @param int|null             $id       ID shift yang diubah, atau null untuk membuat baru
+     * @param array<string, mixed> $input    data form shift
+     * @param DateTimeImmutable    $now      waktu penyimpanan
+     * @param AuditActor           $actor    pelaku perubahan
+     * @param array<string, mixed>|null $existing baris lama saat mengubah
      *
      * @return ShiftSaveResult hasil validasi dan penyimpanan
      */
-    private function persist(?int $id, array $input, DateTimeImmutable $now): ShiftSaveResult
-    {
+    private function persist(
+        ?int $id,
+        array $input,
+        DateTimeImmutable $now,
+        AuditActor $actor,
+        ?array $existing = null,
+    ): ShiftSaveResult {
         $code        = trim((string) ($input['code'] ?? ''));
         $name        = trim((string) ($input['name'] ?? ''));
         $isOvernight = $this->toBool($input['is_overnight'] ?? false);
@@ -266,12 +335,16 @@ final class ShiftService
         ];
 
         if ($id === null) {
-            $this->repository->insert($data + ['created_at' => $now->format(self::DATETIME_FORMAT)]);
+            $newId = $this->repository->insert(
+                $data + ['created_at' => $now->format(self::DATETIME_FORMAT)],
+            );
+            $this->audit->created('shifts', $newId, $data, $actor, $now);
 
             return ShiftSaveResult::Saved;
         }
 
         $this->repository->update($id, $data + ['updated_at' => $now->format(self::DATETIME_FORMAT)]);
+        $this->audit->updated('shifts', $id, $existing ?? [], $data, $actor, $now);
 
         return ShiftSaveResult::Saved;
     }
