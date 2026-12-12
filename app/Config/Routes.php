@@ -148,6 +148,21 @@ $routes->group('schedules/patterns', ['filter' => ['auth', 'role:admin,hr']], st
     $routes->post('(:num)/delete', 'SchedulePatternController::delete/$1');
 });
 
+/**
+ * Halaman Calculate untuk admin dan HR (UI_REPORTS §7.1/§7.3).
+ *
+ * Hitung ulang, override manual, dan kunci periode tersedia untuk keduanya;
+ * membuka kunci hanya untuk admin sehingga route-nya dipisah.
+ */
+$routes->group('calculate', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'CalculateController::index');
+    $routes->post('enqueue', 'CalculateController::enqueue');
+    $routes->post('override', 'CalculateController::override');
+    $routes->post('lock', 'CalculateController::lock');
+});
+
+$routes->post('calculate/unlock/(:num)', 'CalculateController::unlock/$1', ['filter' => ['auth', 'role:admin']]);
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

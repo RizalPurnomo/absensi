@@ -125,6 +125,52 @@ final class EmployeeRepository
     }
 
     /**
+     * Mengambil pegawai aktif yang masa kerjanya beririsan dengan periode.
+     *
+     * Dipakai enqueue manual pada halaman Calculate. Penyaringan tanggal
+     * masuk/keluar per hari tetap dilakukan pemanggil agar pasangan yang
+     * diantrikan tidak berada di luar masa kerja pegawai.
+     *
+     * Aturan bisnis: docs/BUSINESS_RULES.md §5 (pegawai nonaktif dan masa kerja).
+     *
+     * @param int|null $departmentId ID departemen, atau null untuk semua
+     * @param string   $start        tanggal awal periode `Y-m-d`
+     * @param string   $end          tanggal akhir periode `Y-m-d`
+     *
+     * @return list<array{id: int, join_date: string|null, resign_date: string|null}> pegawai aktif
+     */
+    public function findActiveForPeriod(?int $departmentId, string $start, string $end): array
+    {
+        $builder = $this->db->table('employees')
+            ->select('id, join_date, resign_date')
+            ->where('status', 'active')
+            ->groupStart()
+                ->where('join_date IS NULL', null, false)
+                ->orWhere('join_date <=', $end)
+            ->groupEnd()
+            ->groupStart()
+                ->where('resign_date IS NULL', null, false)
+                ->orWhere('resign_date >=', $start)
+            ->groupEnd()
+            ->orderBy('id', 'ASC');
+
+        if ($departmentId !== null && $departmentId > 0) {
+            $builder->where('department_id', $departmentId);
+        }
+
+        $rows = $builder->get()->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'id'          => (int) $row['id'],
+                'join_date'   => $row['join_date'] === null ? null : (string) $row['join_date'],
+                'resign_date' => $row['resign_date'] === null ? null : (string) $row['resign_date'],
+            ],
+            $rows,
+        );
+    }
+
+    /**
      * Mengambil departemen untuk pilihan pada form pegawai.
      *
      * @return list<array<string, mixed>> baris `id`, `code`, `name` terurut nama

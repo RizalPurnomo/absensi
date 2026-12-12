@@ -34,4 +34,35 @@ enum AttendanceStatus: string
 
     /** Belum melewati batas penetapan alpha. */
     case Pending = 'PENDING';
+
+    /**
+     * Mengambil label status untuk tampilan bahasa Indonesia.
+     *
+     * @return string label singkat, misalnya `Perlu Koreksi`
+     */
+    public function label(): string
+    {
+        return match ($this) {
+            self::Present    => 'Hadir',
+            self::Absent     => 'Alpha',
+            self::Incomplete => 'Perlu Koreksi',
+            self::Holiday    => 'Libur',
+            self::DayOff     => 'Tanggal Off',
+            self::Exception  => 'Exception',
+            self::Pending    => 'Pending',
+        };
+    }
+
+    /**
+     * Mengambil seluruh nilai enum untuk aturan validasi dan pilihan form.
+     *
+     * @return list<string> nilai enum terurut sesuai deklarasi
+     */
+    public static function values(): array
+    {
+        return array_map(
+            static fn (self $status): string => $status->value,
+            self::cases(),
+        );
+    }
 }

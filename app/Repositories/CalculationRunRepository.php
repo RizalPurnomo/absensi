@@ -33,6 +33,35 @@ final class CalculationRunRepository
     }
 
     /**
+     * Mengambil eksekusi kalkulasi terbaru untuk ditampilkan di halaman Calculate.
+     *
+     * `stats_json` diurai menjadi array agar view tidak perlu melakukan
+     * decoding sendiri dan nilai yang rusak tetap ditampilkan sebagai array kosong.
+     *
+     * @param int $limit jumlah baris maksimum
+     *
+     * @return list<array<string, mixed>> baris `calculation_runs` beserta kunci `stats`
+     */
+    public function findRecent(int $limit): array
+    {
+        $rows = $this->db->table('calculation_runs')
+            ->orderBy('id', 'DESC')
+            ->limit(max(1, $limit))
+            ->get()
+            ->getResultArray();
+
+        return array_map(static function (array $row): array {
+            $decoded = is_string($row['stats_json'] ?? null)
+                ? json_decode((string) $row['stats_json'], true)
+                : null;
+
+            $row['stats'] = is_array($decoded) ? $decoded : [];
+
+            return (array) $row;
+        }, $rows);
+    }
+
+    /**
      * Mencatat awal eksekusi kalkulasi.
      *
      * @param string            $triggeredBy pemicu eksekusi, misalnya `cron` atau username

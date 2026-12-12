@@ -80,6 +80,16 @@ final class CalculationQueueRepository
     }
 
     /**
+     * Menghitung seluruh pasangan yang masih menunggu di antrian.
+     *
+     * @return int jumlah baris `calculation_queue`
+     */
+    public function countAll(): int
+    {
+        return $this->db->table('calculation_queue')->countAllResults();
+    }
+
+    /**
      * Menambahkan pasangan pegawai-tanggal ke antrian kalkulasi.
      *
      * @param list<array{employee_id: int, work_date: string}> $pairs pasangan unik yang akan diantrikan

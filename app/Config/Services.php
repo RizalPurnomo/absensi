@@ -12,6 +12,7 @@ use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
 use App\Repositories\AttendanceDailyRepository;
+use App\Repositories\AuditLogRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\CalculationRunRepository;
 use App\Repositories\DepartmentRepository;
@@ -20,6 +21,7 @@ use App\Repositories\EmployeeExceptionRepository;
 use App\Repositories\EmployeeRepository;
 use App\Repositories\ExceptionTypeRepository;
 use App\Repositories\HolidayRepository;
+use App\Repositories\PayrollPeriodRepository;
 use App\Repositories\PinMappingRepository;
 use App\Repositories\SchedulePatternRepository;
 use App\Repositories\ScheduleRepository;
@@ -27,6 +29,7 @@ use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
 use App\Services\AdmsService;
 use App\Services\AuthService;
+use App\Services\CalculateService;
 use App\Services\CalculationService;
 use App\Services\DayContextBuilder;
 use App\Services\DepartmentService;
@@ -372,6 +375,34 @@ class Services extends BaseService
             new AdmsRepository($connection),
             new CalculationRunRepository($connection),
             new EmployeeRepository($connection),
+            $connection,
+        );
+    }
+
+    /**
+     * Membuat layanan halaman Calculate, override manual, dan kunci periode.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return CalculateService layanan data halaman, koreksi, dan penguncian payroll
+     */
+    public static function calculateService(bool $getShared = true): CalculateService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('calculateService');
+        }
+
+        $connection = db_connect();
+
+        return new CalculateService(
+            new EmployeeRepository($connection),
+            new DepartmentRepository($connection),
+            new AttendanceDailyRepository($connection),
+            new CalculationQueueRepository($connection),
+            new CalculationRunRepository($connection),
+            new PayrollPeriodRepository($connection),
+            new AuditLogRepository($connection),
+            self::calculationService(),
             $connection,
         );
     }
