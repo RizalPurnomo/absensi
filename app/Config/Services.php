@@ -51,6 +51,7 @@ use App\Services\RawReportService;
 use App\Services\ScheduleGenerator;
 use App\Services\SchedulePatternService;
 use App\Services\ScheduleService;
+use App\Services\SettingsService;
 use App\Services\ShiftService;
 use App\Services\SummaryReportService;
 use CodeIgniter\Config\BaseService;
@@ -450,6 +451,25 @@ class Services extends BaseService
         }
 
         return new SettingRepository(db_connect());
+    }
+
+    /**
+     * Membuat layanan halaman Settings.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return SettingsService layanan baca, validasi, simpan, dan audit pengaturan
+     */
+    public static function settingsService(bool $getShared = true): SettingsService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('settingsService');
+        }
+
+        return new SettingsService(
+            new SettingRepository(db_connect()),
+            self::auditService(),
+        );
     }
 
     /**

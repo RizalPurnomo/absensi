@@ -9,8 +9,9 @@ use CodeIgniter\Database\BaseConnection;
 /**
  * Akses data pengaturan aplikasi berbasis key-value pada tabel `settings`.
  *
- * Layer: Repository. Hanya membaca nilai mentah; interpretasi nilai dan
- * penentuan default berada di `PolicyFactory`/service pemakainya.
+ * Layer: Repository. Membaca dan menulis nilai mentah; validasi nilai,
+ * interpretasi, dan penentuan default berada di `SettingsService`/
+ * `PolicyFactory` atau service pemakainya.
  *
  * Aturan bisnis: docs/PRD.md bagian 2.6 dan docs/DATABASE.md.
  */
@@ -61,5 +62,75 @@ final class SettingRepository
             ->getRowArray();
 
         return $row === null ? null : (string) $row['setting_value'];
+    }
+
+    /**
+     * Mengambil seluruh pengaturan beserta deskripsinya untuk form Settings.
+     *
+     * @return array<string, array{setting_value: string, description: string|null}>
+     *         peta `setting_key` ke nilai dan deskripsi
+     */
+    public function allWithDescription(): array
+    {
+        $rows = $this->db->table('settings')
+            ->select('setting_key, setting_value, description')
+            ->get()
+            ->getResultArray();
+        $values = [];
+
+        foreach ($rows as $row) {
+            $values[(string) $row['setting_key']] = [
+                'setting_value' => (string) $row['setting_value'],
+                'description'   => $row['description'] === null ? null : (string) $row['description'],
+            ];
+        }
+
+        return $values;
+    }
+
+    /**
+     * Menyimpan beberapa nilai pengaturan sekaligus.
+     *
+     * Baris yang belum ada dibuat baru; baris yang sudah ada hanya diperbarui
+     * nilai dan `updated_at`-nya sehingga deskripsi lama tetap dipertahankan.
+     * Seluruh penulisan dibungkus transaksi agar satu kegagalan tidak
+     * meninggalkan sebagian pengaturan berubah.
+     *
+     * @param array<string, string> $values    peta `setting_key` ke nilai baru
+     * @param string                $updatedAt waktu perubahan format `Y-m-d H:i:s`
+     */
+    public function saveValues(array $values, string $updatedAt): void
+    {
+        if ($values === []) {
+            return;
+        }
+
+        $this->db->transStart();
+
+        foreach ($values as $key => $value) {
+            $exists = $this->db->table('settings')
+                ->where('setting_key', $key)
+                ->countAllResults() > 0;
+
+            if ($exists) {
+                $this->db->table('settings')
+                    ->where('setting_key', $key)
+                    ->update([
+                        'setting_value' => $value,
+                        'updated_at'    => $updatedAt,
+                    ]);
+
+                continue;
+            }
+
+            $this->db->table('settings')->insert([
+                'setting_key'   => $key,
+                'setting_value' => $value,
+                'description'   => null,
+                'updated_at'    => $updatedAt,
+            ]);
+        }
+
+        $this->db->transComplete();
     }
 }

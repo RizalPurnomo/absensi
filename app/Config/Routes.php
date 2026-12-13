@@ -197,6 +197,14 @@ $routes->group(
     },
 );
 
+/**
+ * Pengaturan aplikasi hanya untuk admin (UI_REPORTS bagian 7.1).
+ */
+$routes->group('settings', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'SettingsController::index');
+    $routes->post('/', 'SettingsController::update');
+});
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');
