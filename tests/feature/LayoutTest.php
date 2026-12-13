@@ -6,16 +6,28 @@ namespace Tests\Feature;
 
 use App\Services\AuthService;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 
 /**
  * Memverifikasi layout utama dan menu berbasis role (acceptance T-004).
  *
+ * Dashboard kini membaca data nyata (T-029), sehingga tes memakai database uji
+ * yang dimigrasi agar halaman dapat dirender.
+ *
  * @internal
  */
 final class LayoutTest extends CIUnitTestCase
 {
+    use DatabaseTestTrait;
     use FeatureTestTrait;
+
+    /**
+     * Namespace migration aplikasi; bawaan CIUnitTestCase adalah Tests\Support.
+     *
+     * @var string
+     */
+    protected $namespace = 'App';
 
     /**
      * Membersihkan sesi setelah setiap pengujian.
@@ -51,7 +63,7 @@ final class LayoutTest extends CIUnitTestCase
         $result->assertStatus(200);
         $result->assertSee('Departemen');
         $result->assertSee('Calculate');
-        $result->assertDontSee('Device');
+        $result->assertDontSee('/devices');
         $result->assertDontSee('Pengaturan');
         $result->assertDontSee('Pengguna');
     }

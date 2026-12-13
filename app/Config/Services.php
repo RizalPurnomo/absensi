@@ -16,6 +16,7 @@ use App\Repositories\AttendanceReportRepository;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\CalculationQueueRepository;
 use App\Repositories\CalculationRunRepository;
+use App\Repositories\DashboardRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
 use App\Repositories\EmployeeExceptionRepository;
@@ -36,6 +37,7 @@ use App\Services\AuditService;
 use App\Services\AuthService;
 use App\Services\CalculateService;
 use App\Services\CalculationService;
+use App\Services\DashboardService;
 use App\Services\DayContextBuilder;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
@@ -105,6 +107,29 @@ class Services extends BaseService
         }
 
         return new NavigationService();
+    }
+
+    /**
+     * Membuat layanan angka kartu dashboard.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return DashboardService layanan agregasi device, PIN, antrian, dan kehadiran
+     */
+    public static function dashboardService(bool $getShared = true): DashboardService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('dashboardService');
+        }
+
+        $connection = db_connect();
+
+        return new DashboardService(
+            new DashboardRepository($connection),
+            new PinMappingRepository($connection),
+            new CalculationQueueRepository($connection),
+            new DevicePresence(),
+        );
     }
 
     /**

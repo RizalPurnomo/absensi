@@ -47,6 +47,23 @@ final class DevicePresence
     }
 
     /**
+     * Menentukan batas waktu paling awal agar mesin dianggap online.
+     *
+     * Dipakai query agregat dashboard agar ambang lima menit hanya didefinisikan
+     * di satu tempat bersama `isOnline()`.
+     *
+     * @param DateTimeImmutable $now waktu acuan pemeriksaan
+     *
+     * @return DateTimeImmutable waktu `now` dikurangi jendela online
+     *
+     * Contoh: now 12:00:00 => 11:55:00.
+     */
+    public function onlineSince(DateTimeImmutable $now): DateTimeImmutable
+    {
+        return $now->modify('-' . self::ONLINE_WINDOW_MINUTES . ' minutes');
+    }
+
+    /**
      * Mengurai waktu database secara ketat.
      *
      * @param string|null $value nilai kolom `devices.last_seen_at`
