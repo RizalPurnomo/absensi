@@ -86,8 +86,9 @@ class Filters extends BaseFilters
             // 'invalidchars',
         ],
         'after' => [
+            // Header keamanan dasar untuk seluruh respons (AGENTS.md bagian 1.6).
+            'secureheaders',
             // 'honeypot',
-            // 'secureheaders',
         ],
     ];
 

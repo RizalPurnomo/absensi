@@ -67,10 +67,14 @@ absensi/
 ```
 
 - `attendance:nightly`: meng-enqueue seluruh pegawai aktif untuk H-1 dan hari ini (menangkap ALPHA dan log yang terlambat sinkron).
-- `adms:prune`: menghapus `adms_request_logs` yang lebih tua dari 14 hari.
+- `adms:prune`: menghapus `adms_request_logs` yang lebih tua dari `adms.requestLogRetentionDays` (bawaan 14 hari; nilai 0 mematikan pembersihan). Batas retensi dibaca dari `Config\Adms` agar operator dapat menyesuaikannya lewat `.env`.
 
 **Apache.** `DocumentRoot` mengarah ke `.../absensi/public`; folder `app`, `writable`, `.env`, dan `vendor` tidak boleh terjangkau dari web. Aktifkan HTTPS untuk aplikasi web. Endpoint ADMS umumnya HTTP polos dari mesin: batasi akses `/iclock/*` ke IP mesin (firewall atau `Require ip`) atau lewat VPN.
 
+**Header keamanan.** Filter `secureheaders` aktif secara global sehingga setiap respons memuat `X-Frame-Options`, `X-Content-Type-Options`, `X-Download-Options`, `X-Permitted-Cross-Domain-Policies`, dan `Referrer-Policy`. HSTS ditambahkan pada vhost HTTPS. Content-Security-Policy belum diaktifkan karena layout memuat Bootstrap dari CDN; bila kebijakan internal mewajibkan CSP, aset Bootstrap perlu divendorkan lebih dulu agar `script-src`/`style-src` dapat dibatasi ke `'self'`.
+
 **Cadangan.** `mysqldump --single-transaction` harian ke lokasi di luar server aplikasi; uji restore secara berkala.
+
+**Dokumen operasional.** Langkah lengkap vhost Apache, cron, backup, restore, dan checklist keamanan ada di `docs/DEPLOY.md`.
 
 ---

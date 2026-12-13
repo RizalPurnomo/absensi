@@ -32,6 +32,7 @@ use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
 use App\Repositories\SummaryReportRepository;
 use App\Services\AdmsService;
+use App\Services\AdmsMaintenanceService;
 use App\Services\AttendanceReportService;
 use App\Services\AuditService;
 use App\Services\AuthService;
@@ -152,6 +153,25 @@ class Services extends BaseService
             new AdmsParser(),
             new AdmsResponseBuilder(),
             self::calculationService(),
+        );
+    }
+
+    /**
+     * Membuat layanan pemeliharaan data ADMS.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return AdmsMaintenanceService layanan pembersihan log request ADMS
+     */
+    public static function admsMaintenanceService(bool $getShared = true): AdmsMaintenanceService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('admsMaintenanceService');
+        }
+
+        return new AdmsMaintenanceService(
+            new AdmsRepository(db_connect()),
+            config(Adms::class),
         );
     }
 

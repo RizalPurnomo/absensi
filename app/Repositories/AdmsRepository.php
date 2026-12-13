@@ -359,6 +359,22 @@ final class AdmsRepository
     }
 
     /**
+     * Menghapus log request ADMS yang lebih tua dari batas retensi.
+     *
+     * @param DateTimeImmutable $threshold waktu paling awal yang dipertahankan (inklusif)
+     *
+     * @return int jumlah baris `adms_request_logs` yang dihapus
+     */
+    public function deleteRequestLogsBefore(DateTimeImmutable $threshold): int
+    {
+        $this->db->table('adms_request_logs')
+            ->where('created_at <', $threshold->format('Y-m-d H:i:s'))
+            ->delete();
+
+        return $this->db->affectedRows();
+    }
+
+    /**
      * Membaca satu nilai pengaturan aplikasi.
      *
      * @param string $key nama kunci pada tabel `settings`

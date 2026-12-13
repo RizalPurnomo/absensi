@@ -10,6 +10,7 @@ use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\Test\Mock\MockCache;
 use Config\Adms;
 use Config\Services;
+use DateTimeImmutable;
 use PHPUnit\Framework\Assert;
 
 /**
@@ -181,6 +182,33 @@ final class IclockControllerTest extends CIUnitTestCase
 
         $logged = $this->requestLogRow('POST', '/iclock/cdata');
         self::assertStringContainsString('1001', (string) $logged['body']);
+    }
+
+    /**
+     * Memastikan push 500 baris ATTLOG selesai di bawah satu detik.
+     */
+    public function testPushOfFiveHundredLinesCompletesWithinOneSecond(): void
+    {
+        $this->insertDevice(self::SERIAL, 'active', 1);
+
+        $clock = new DateTimeImmutable('2026-11-04 07:00:00');
+        $lines = [];
+
+        for ($index = 0; $index < 500; $index++) {
+            $lines[] = "1001\t" . $clock->modify('+' . $index . ' seconds')->format('Y-m-d H:i:s') . "\t0\t1\t0";
+        }
+
+        $started = microtime(true);
+        $result  = $this->push(
+            'iclock/cdata?SN=' . self::SERIAL . '&table=ATTLOG&Stamp=1',
+            implode("\n", $lines) . "\n",
+        );
+        $elapsed = microtime(true) - $started;
+
+        $result->assertStatus(200);
+        self::assertSame('OK', (string) $result->response()->getBody());
+        self::assertSame(500, $this->db->table('raw_logs')->countAllResults());
+        self::assertLessThan(1.0, $elapsed, 'Push 500 baris ADMS melebihi 1 detik.');
     }
 
     /**
