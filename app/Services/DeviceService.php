@@ -35,6 +35,9 @@ final class DeviceService
     /** Format perintah tarik ulang log ATTLOG untuk rentang tanggal. */
     private const LOG_PULL_COMMAND = 'DATA QUERY ATTLOG StartTime=%s EndTime=%s';
 
+    /** Perintah agar mesin mengirim ulang daftar penggunanya. */
+    private const USER_PULL_COMMAND = 'DATA QUERY USERINFO';
+
     /** Format tanggal masukan form yang diterima. */
     private const DATE_FORMAT = '!Y-m-d';
 
@@ -123,6 +126,9 @@ final class DeviceService
     /**
      * Mengaktifkan device dan meng-enqueue seluruh log yang belum diproses.
      *
+     * Pengaktifan juga meminta daftar pegawai mesin agar `device_users` segera
+     * terisi. Permintaan tidak ditumpuk bila perintah serupa masih menunggu.
+     *
      * Pengaktifan device aktif tetap aman dipanggil ulang karena pasangan
      * antrian memakai kunci unik `(employee_id, work_date)`.
      *
@@ -144,6 +150,7 @@ final class DeviceService
 
         if ((string) $device['status'] !== DeviceStatus::Active->value) {
             $this->repository->updateStatus($deviceId, DeviceStatus::Active->value, $now);
+            $this->queueUserPullForActiveDevice($deviceId, $now);
         }
 
         $this->enqueueUnprocessedLogs($deviceId, $now);
@@ -245,6 +252,92 @@ final class DeviceService
         );
 
         $this->repository->insertCommand($deviceId, $command, $now);
+
+        return CommandQueueResult::Queued;
+    }
+
+    /**
+     * Mengantrikan perintah agar mesin mengirim ulang daftar penggunanya.
+     *
+     * Perintah hanya dibuat untuk device aktif dan tidak ditumpuk bila
+     * perintah serupa masih `pending`/`sent`. Kiriman USERINFO yang masuk
+     * kemudian diolah `DeviceUserService` (lihat T-031).
+     *
+     * @param int               $deviceId ID device
+     * @param DateTimeImmutable $now      waktu penambahan perintah
+     *
+     * @return CommandQueueResult hasil penambahan perintah
+     *
+     * Contoh: klik pertama pada device aktif => Queued, klik kedua saat
+     * perintah masih menunggu => AlreadyQueued.
+     */
+    public function queueUserPull(int $deviceId, DateTimeImmutable $now): CommandQueueResult
+    {
+        $device = $this->repository->findById($deviceId);
+
+        if ($device === null) {
+            return CommandQueueResult::DeviceNotFound;
+        }
+
+        if ((string) $device['status'] !== DeviceStatus::Active->value) {
+            return CommandQueueResult::DeviceNotActive;
+        }
+
+        return $this->queueUserPullForActiveDevice($deviceId, $now);
+    }
+
+    /**
+     * Mengantrikan permintaan daftar pegawai untuk seluruh device aktif.
+     *
+     * Dipakai cron `device:pull-users`. Device yang masih memiliki perintah
+     * serupa di antrian dilewati agar daftar perintah tidak menumpuk.
+     *
+     * @param DateTimeImmutable $now waktu penambahan perintah
+     *
+     * @return array{devices: int, queued: int, skipped: int} ringkasan hasil
+     *
+     * Contoh: 3 device aktif, 1 sudah punya perintah serupa => queued 2, skipped 1.
+     */
+    public function queueUserPullForAll(DateTimeImmutable $now): array
+    {
+        $devices = $this->repository->findActiveDevices();
+        $queued  = 0;
+        $skipped = 0;
+
+        foreach ($devices as $device) {
+            $result = $this->queueUserPullForActiveDevice($device['id'], $now);
+
+            if ($result === CommandQueueResult::Queued) {
+                $queued++;
+
+                continue;
+            }
+
+            $skipped++;
+        }
+
+        return [
+            'devices' => count($devices),
+            'queued'  => $queued,
+            'skipped' => $skipped,
+        ];
+    }
+
+    /**
+     * Menyimpan perintah tarik pengguna bila belum ada perintah serupa aktif.
+     *
+     * @param int               $deviceId ID device aktif
+     * @param DateTimeImmutable $now      waktu penambahan perintah
+     *
+     * @return CommandQueueResult `Queued`, atau `AlreadyQueued` bila sudah ada
+     */
+    private function queueUserPullForActiveDevice(int $deviceId, DateTimeImmutable $now): CommandQueueResult
+    {
+        if ($this->repository->hasActiveCommand($deviceId, self::USER_PULL_COMMAND)) {
+            return CommandQueueResult::AlreadyQueued;
+        }
+
+        $this->repository->insertCommand($deviceId, self::USER_PULL_COMMAND, $now);
 
         return CommandQueueResult::Queued;
     }

@@ -91,7 +91,7 @@ final class DeviceController extends BaseController
             throw PageNotFoundException::forPageNotFound('Device tidak ditemukan.');
         }
 
-        return $this->backToDetail($id, 'success', 'Device diaktifkan dan log yang belum diproses dimasukkan ke antrian kalkulasi.');
+        return $this->backToDetail($id, 'success', 'Device diaktifkan; log yang belum diproses masuk antrian kalkulasi dan permintaan daftar pegawai mesin diantrikan.');
     }
 
     /**
@@ -162,6 +162,25 @@ final class DeviceController extends BaseController
     }
 
     /**
+     * Mengantrikan perintah agar mesin mengirim ulang daftar penggunanya.
+     *
+     * Perintah hanya dibuat untuk device aktif; bila perintah serupa masih
+     * menunggu, admin mendapat pesan informasi tanpa menambah antrian baru.
+     *
+     * @param int $id ID device
+     *
+     * @return RedirectResponse pengalihan kembali ke detail device
+     *
+     * @throws PageNotFoundException bila device tidak ditemukan
+     */
+    public function pullUsers(int $id): RedirectResponse
+    {
+        $result = Services::deviceService()->queueUserPull($id, $this->now());
+
+        return $this->commandResponse($id, $result, 'Perintah tarik daftar pegawai ditambahkan ke antrian.');
+    }
+
+    /**
      * Memilih status filter yang valid, atau string kosong untuk semua.
      *
      * @return string nilai status enum, atau string kosong
@@ -198,6 +217,10 @@ final class DeviceController extends BaseController
             return $this->backToDetail($deviceId, 'error', 'Rentang tanggal tidak valid. Tanggal akhir tidak boleh sebelum tanggal awal.');
         }
 
+        if ($result === CommandQueueResult::AlreadyQueued) {
+            return $this->backToDetail($deviceId, 'info', 'Perintah serupa masih menunggu di antrian; tidak ada perintah baru yang ditambahkan.');
+        }
+
         return $this->backToDetail($deviceId, 'success', $success);
     }
 
@@ -205,7 +228,7 @@ final class DeviceController extends BaseController
      * Mengalihkan ke halaman detail device dengan pesan flash.
      *
      * @param int    $deviceId ID device tujuan
-     * @param string $type     tipe flash: `success` atau `error`
+     * @param string $type     tipe flash: `success`, `info`, atau `error`
      * @param string $message  pesan yang ditampilkan
      *
      * @return RedirectResponse pengalihan ke detail device

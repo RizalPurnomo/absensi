@@ -43,6 +43,8 @@ Body: satu baris per tap, kolom dipisah karakter TAB: `PIN`, `YYYY-MM-DD HH:MM:S
 
 Perbarui `last_seen_at`. Jika tidak ada perintah `pending`, balas `OK`. Jika ada, ambil yang tertua, ubah ke `sent`, balas `C:<id>:<command_text>` (contoh: `C:101:REBOOT`).
 
+Perintah yang dikenal aplikasi: `REBOOT`, `DATA QUERY ATTLOG StartTime=<Y-m-d H:i:s> EndTime=<Y-m-d H:i:s>` (tarik ulang log), dan `DATA QUERY USERINFO` (tarik ulang daftar pengguna, diolah pada §5.5.1). Perintah `DATA QUERY USERINFO` tidak ditumpuk: selama masih ada perintah serupa berstatus `pending`/`sent` untuk device yang sama, permintaan baru dilewati.
+
 **4) Hasil perintah** — `POST /iclock/devicecmd?SN=<serial>`
 
 Body: satu atau lebih baris `ID=<id>&Return=<kode>&CMD=<nama>`. `Return=0` → status `done`; selain itu → `failed`. Isi `acked_at` dan `return_code`. Balas `OK`.

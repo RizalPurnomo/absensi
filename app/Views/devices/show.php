@@ -4,9 +4,9 @@
  * Halaman detail satu mesin absensi.
  *
  * Menampilkan informasi mesin, status online, aksi aktivasi/nonaktivasi,
- * antrian perintah (reboot dan tarik ulang log), riwayat perintah, serta 50
- * request ADMS terakhir. Semua nilai dari database di-escape oleh komponen
- * tabel; form aksi selalu menyertakan token CSRF.
+ * antrian perintah (reboot, tarik ulang log, tarik daftar pegawai), riwayat
+ * perintah, serta 50 request ADMS terakhir. Semua nilai dari database di-escape
+ * oleh komponen tabel; form aksi selalu menyertakan token CSRF.
  *
  * Aturan bisnis: docs/UI_REPORTS.md §7.3 dan docs/ADMS_PROTOCOL.md §5.3.
  *
@@ -190,6 +190,21 @@ $infoRows = [
                         </div>
                         <button class="btn btn-outline-primary btn-sm mt-2" type="submit"<?= $isActive ? '' : ' disabled' ?>>
                             Tarik ulang log
+                        </button>
+                    </form>
+                </div>
+
+                <hr class="my-0">
+
+                <div>
+                    <h2 class="h6">Tarik daftar pegawai</h2>
+                    <p class="small text-body-secondary mb-2">
+                        Meminta mesin mengirim ulang PIN dan nama penggunanya ke aplikasi.
+                    </p>
+                    <form action="<?= site_url('devices/' . $deviceId . '/pull-users') ?>" method="post">
+                        <?= csrf_field() ?>
+                        <button class="btn btn-outline-primary btn-sm" type="submit"<?= $isActive ? '' : ' disabled' ?>>
+                            Tarik daftar pegawai
                         </button>
                     </form>
                 </div>

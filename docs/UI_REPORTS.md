@@ -28,7 +28,7 @@
 ### 7.3 Halaman khusus
 
 - **Dashboard**: kartu jumlah device online/offline; jumlah PIN belum terdaftar; hari ini (hadir, terlambat, alpha, pending); jumlah antrian kalkulasi tertunda.
-- **Detail Device**: info mesin, status online, 50 request terakhir (dari `adms_request_logs`), tombol perintah (reboot, tarik ulang log tanggal X–Y), tombol aktifkan/nonaktifkan.
+- **Detail Device**: info mesin, status online, 50 request terakhir (dari `adms_request_logs`), tombol perintah (reboot, tarik ulang log tanggal X-Y, tarik daftar pegawai mesin), tombol aktifkan/nonaktifkan.
 - **Schedule**: grid bulanan; baris = pegawai (filter departemen), kolom = tanggal, sel = kode shift atau OFF. Klik sel untuk memilih shift; pilih rentang untuk penugasan massal; tombol Generate dari Pola.
 - **Calculate**: pilih periode dan departemen → tombol Hitung Ulang (enqueue manual) → tampilkan sisa antrian dan hasil `calculation_runs`; daftar baris yang perlu koreksi (`INCOMPLETE`/`PENDING`) dengan form override manual; **peringatan** untuk pegawai aktif yang sama sekali tidak punya jadwal pada periode itu (agar tidak diam-diam terbaca `OFF`).
 

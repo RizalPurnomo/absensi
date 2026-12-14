@@ -14,7 +14,8 @@ use CodeIgniter\Test\TestResponse;
 use Config\Services;
 
 /**
- * Menguji halaman manajemen device dan antrian perintah (acceptance T-007).
+ * Menguji halaman manajemen device dan antrian perintah (acceptance T-007 dan
+ * T-032).
  *
  * @internal
  */
@@ -122,6 +123,7 @@ final class DeviceControllerTest extends CIUnitTestCase
         $result->assertSee('DEV001');
         $result->assertSee('/iclock/getrequest');
         $result->assertSee('Request ADMS terakhir');
+        $result->assertSee('Tarik daftar pegawai');
     }
 
     /**
@@ -163,6 +165,63 @@ final class DeviceControllerTest extends CIUnitTestCase
             [CalculationService::REASON_DEVICE_ACTIVATION],
             array_map(static fn (array $row): string => (string) $row['reason'], $reasons),
         );
+
+        $command = $this->db->table('device_commands')->where('device_id', 1)->get()->getRowArray();
+        self::assertIsArray($command);
+        self::assertSame('DATA QUERY USERINFO', $command['command_text']);
+        self::assertSame('pending', $command['status']);
+    }
+
+    /**
+     * Memastikan tombol tarik daftar pegawai mengantrikan perintah USERINFO.
+     */
+    public function testPullUsersQueuesDataQueryUserInfoCommand(): void
+    {
+        $this->insertDevice(1, 'DEV001', 'active');
+
+        $this->postWithCsrf('devices/1/pull-users', [], $this->authSession('admin'))
+            ->assertRedirectTo('/devices/1');
+
+        $command = $this->db->table('device_commands')->where('device_id', 1)->get()->getRowArray();
+        self::assertIsArray($command);
+        self::assertSame('DATA QUERY USERINFO', $command['command_text']);
+        self::assertSame('pending', $command['status']);
+
+        $result = $this->get('iclock/getrequest?SN=DEV001');
+
+        self::assertSame(
+            'C:' . $command['id'] . ':DATA QUERY USERINFO',
+            (string) $result->response()->getBody(),
+        );
+    }
+
+    /**
+     * Memastikan klik berulang tidak menumpuk perintah tarik daftar pegawai.
+     */
+    public function testPullUsersDoesNotQueueDuplicateCommand(): void
+    {
+        $this->insertDevice(1, 'DEV001', 'active');
+
+        $this->postWithCsrf('devices/1/pull-users', [], $this->authSession('admin'));
+        $second = $this->postWithCsrf('devices/1/pull-users', [], $this->authSession('admin'));
+
+        $second->assertRedirectTo('/devices/1');
+        $second->assertSessionHas('info');
+        self::assertSame(1, $this->db->table('device_commands')->countAllResults());
+    }
+
+    /**
+     * Memastikan tarik daftar pegawai ditolak untuk device yang belum aktif.
+     */
+    public function testPullUsersRejectedForInactiveDevice(): void
+    {
+        $this->insertDevice(1, 'DEV001', 'pending');
+
+        $result = $this->postWithCsrf('devices/1/pull-users', [], $this->authSession('admin'));
+
+        $result->assertRedirectTo('/devices/1');
+        $result->assertSessionHas('error');
+        self::assertSame(0, $this->db->table('device_commands')->countAllResults());
     }
 
     /**

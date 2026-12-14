@@ -214,4 +214,5 @@ $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function 
     $routes->post('(:num)/deactivate', 'DeviceController::deactivate/$1');
     $routes->post('(:num)/reboot', 'DeviceController::reboot/$1');
     $routes->post('(:num)/pull-logs', 'DeviceController::pullLogs/$1');
+    $routes->post('(:num)/pull-users', 'DeviceController::pullUsers/$1');
 });

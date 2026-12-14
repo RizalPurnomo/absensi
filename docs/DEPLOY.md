@@ -210,12 +210,15 @@ Jalankan sebagai user yang sama dengan pemilik `writable/` (biasanya
 ```cron
 * * * * *  cd /var/www/absensi && php spark attendance:calculate >> writable/logs/cron.log 2>&1
 10 0 * * * cd /var/www/absensi && php spark attendance:nightly  >> writable/logs/cron.log 2>&1
+15 2 * * * cd /var/www/absensi && php spark device:pull-users    >> writable/logs/cron.log 2>&1
 30 3 * * 0 cd /var/www/absensi && php spark adms:prune          >> writable/logs/cron.log 2>&1
 ```
 
 - `attendance:calculate` memproses satu batch antrian; aman dijalankan bersamaan
   karena memakai `SELECT ... FOR UPDATE SKIP LOCKED`.
 - `attendance:nightly` meng-enqueue seluruh pegawai aktif untuk H-1 dan hari ini.
+- `device:pull-users` meminta daftar pegawai (`DATA QUERY USERINFO`) dari setiap
+  device aktif; perintah serupa yang masih menunggu dilewati agar tidak menumpuk.
 - `adms:prune` menghapus log request lebih tua dari
   `adms.requestLogRetentionDays` (bawaan 14 hari).
 
@@ -225,6 +228,7 @@ Verifikasi manual:
 cd /var/www/absensi
 php spark attendance:calculate --limit=10
 php spark attendance:nightly
+php spark device:pull-users
 php spark adms:prune
 ```
 

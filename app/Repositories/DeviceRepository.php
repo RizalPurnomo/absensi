@@ -91,6 +91,32 @@ final class DeviceRepository
     }
 
     /**
+     * Mengambil seluruh device aktif untuk penjadwalan tarik data pengguna.
+     *
+     * Hanya device `active` yang melakukan polling `getrequest`; device
+     * `pending`/`disabled` akan menahan perintah selamanya.
+     *
+     * @return list<array{id: int, serial_number: string}> device aktif terurut berdasarkan ID
+     */
+    public function findActiveDevices(): array
+    {
+        $rows = $this->db->table('devices')
+            ->select('id, serial_number')
+            ->where('status', 'active')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'id'            => (int) $row['id'],
+                'serial_number' => (string) $row['serial_number'],
+            ],
+            $rows,
+        );
+    }
+
+    /**
      * Mencari satu device berdasarkan ID.
      *
      * @param int $id ID device
@@ -142,6 +168,26 @@ final class DeviceRepository
         ]);
 
         return (int) $this->db->insertID();
+    }
+
+    /**
+     * Memeriksa apakah perintah yang sama masih menunggu dikirim atau diakui.
+     *
+     * Status `sent` ikut dianggap aktif karena mesin bisa saja belum sempat
+     * mengirim `devicecmd`; menambah perintah baru saat itu hanya menumpuk.
+     *
+     * @param int    $deviceId    ID device tujuan
+     * @param string $commandText teks perintah yang dibandingkan persis
+     *
+     * @return bool true bila masih ada perintah `pending`/`sent` dengan teks sama
+     */
+    public function hasActiveCommand(int $deviceId, string $commandText): bool
+    {
+        return $this->db->table('device_commands')
+            ->where('device_id', $deviceId)
+            ->where('command_text', $commandText)
+            ->whereIn('status', ['pending', 'sent'])
+            ->countAllResults() > 0;
     }
 
     /**

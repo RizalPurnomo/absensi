@@ -35,7 +35,7 @@ absensi/
 ├── AGENTS.md
 ├── docs/                         # semua dokumen paket ini + DECISIONS.md
 ├── app/
-│   ├── Commands/                 # spark: AttendanceCalculate, AttendanceNightly, ScheduleGenerate, AdmsPrune
+│   ├── Commands/                 # spark: AttendanceCalculate, AttendanceNightly, ScheduleGenerate, DevicePullUsers, AdmsPrune
 │   ├── Config/                   # Routes, Filters, Services (+ Attendance.php: default Policy)
 │   ├── Controllers/
 │   │   ├── Adms/IclockController.php

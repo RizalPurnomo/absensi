@@ -23,6 +23,9 @@ enum CommandQueueResult
     /** Device belum aktif sehingga perintah tidak akan pernah diambil. */
     case DeviceNotActive;
 
+    /** Perintah yang sama masih menunggu dikirim/diakui sehingga tidak ditumpuk. */
+    case AlreadyQueued;
+
     /** Rentang tanggal tarik log tidak valid. */
     case InvalidDateRange;
 }
