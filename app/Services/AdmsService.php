@@ -77,12 +77,14 @@ final class AdmsService
      * @param AdmsParser             $parser      parser payload ADMS
      * @param AdmsResponseBuilder    $responses   penyusun teks balasan protokol
      * @param CalculationService     $calculation pengelola antrian kalkulasi
+     * @param DeviceUserService      $deviceUsers pengelola data pengguna mesin
      */
     public function __construct(
         private readonly AdmsRepository $repository,
         private readonly AdmsParser $parser,
         private readonly AdmsResponseBuilder $responses,
         private readonly CalculationService $calculation,
+        private readonly DeviceUserService $deviceUsers,
     ) {
     }
 
@@ -134,9 +136,11 @@ final class AdmsService
     /**
      * Memproses pengiriman data `POST /iclock/cdata`.
      *
-     * ATTLOG disimpan idempoten setelah transaksi berhasil. Device `disabled`
-     * tetap mendapat `OK` tetapi tidak ada data yang disimpan. Tabel lain hanya
-     * dicatat pada `adms_request_logs` lalu dibalas `OK`.
+     * ATTLOG dan USERINFO disimpan idempoten setelah transaksi berhasil. Body
+     * USERINFO tidak disimpan ke `adms_request_logs` karena dapat memuat
+     * password/card mesin. Device `disabled` tetap mendapat `OK` tetapi tidak
+     * ada data yang disimpan. Tabel lain hanya dicatat pada `adms_request_logs`
+     * lalu dibalas `OK`.
      *
      * @param string                 $serialNumber serial number mesin
      * @param string                 $table        nilai parameter `table`
@@ -155,9 +159,18 @@ final class AdmsService
         string $queryString = '',
         ?DateTimeImmutable $now = null,
     ): AdmsResult {
-        $now = $now ?? new DateTimeImmutable();
+        $now              = $now ?? new DateTimeImmutable();
+        $normalizedTable  = strtoupper(trim($table));
+        $isUserInfo       = $normalizedTable === AdmsProtocol::USERINFO_TABLE;
 
-        $this->recordRequest($serialNumber, self::METHOD_POST, self::PATH_CDATA, $queryString, $body, $now);
+        $this->recordRequest(
+            $serialNumber,
+            self::METHOD_POST,
+            self::PATH_CDATA,
+            $queryString,
+            $isUserInfo ? null : $body,
+            $now,
+        );
 
         if (! $this->isValidSerialNumber($serialNumber)) {
             return AdmsResult::error(403);
@@ -178,7 +191,11 @@ final class AdmsService
             return AdmsResult::ok();
         }
 
-        if ($table !== AdmsProtocol::ATTLOG_TABLE) {
+        if ($isUserInfo) {
+            return $this->handleUserInfoPush($deviceId, $serialNumber, $body, $now);
+        }
+
+        if ($normalizedTable !== AdmsProtocol::ATTLOG_TABLE) {
             return AdmsResult::ok();
         }
 
@@ -199,6 +216,39 @@ final class AdmsService
         if ($status === self::DEVICE_ACTIVE) {
             $this->enqueueCalculations($parsed->records, $employeeIds, $now);
         }
+
+        return AdmsResult::ok();
+    }
+
+    /**
+     * Menyimpan payload USERINFO lalu mencatat ringkasan tanpa isi baris.
+     *
+     * Isi baris tidak pernah dicatat karena dapat memuat password/card. Hanya
+     * jumlah diterima, ditolak, baru, dan diperbarui yang masuk log aplikasi.
+     *
+     * @param int               $deviceId     ID device pengirim
+     * @param string            $serialNumber serial number untuk pesan log
+     * @param string            $body         body request USERINFO
+     * @param DateTimeImmutable $now          waktu penerimaan
+     *
+     * @return AdmsResult selalu `OK`
+     */
+    private function handleUserInfoPush(
+        int $deviceId,
+        string $serialNumber,
+        string $body,
+        DateTimeImmutable $now,
+    ): AdmsResult {
+        $result = $this->deviceUsers->ingest($deviceId, $body, $now);
+
+        log_message('info', sprintf(
+            'ADMS USERINFO SN=%s valid=%d ditolak=%d baru=%d diperbarui=%d',
+            $serialNumber,
+            $result['received'],
+            $result['rejected'],
+            $result['inserted'],
+            $result['updated'],
+        ));
 
         return AdmsResult::ok();
     }

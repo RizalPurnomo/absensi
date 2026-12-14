@@ -44,10 +44,10 @@ absensi/
 │   │   └── Report/               # RawData, Attendance, Summary
 │   ├── Domain/Attendance/        # Enum, value object, PunchResolver, AttendanceCalculator
 │   ├── Filters/                  # AuthFilter, RoleFilter, AdmsDeviceFilter
-│   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder
+│   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder, DeviceUserParser
 │   ├── Models/
 │   ├── Repositories/
-│   ├── Services/                 # AdmsService, ScheduleService, CalculationService, ReportService
+│   ├── Services/                 # AdmsService, DeviceUserService, ScheduleService, CalculationService, ReportService
 │   ├── Views/
 │   └── Database/{Migrations,Seeds}
 ├── tests/{unit,feature,_support/adms}

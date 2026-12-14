@@ -1,0 +1,6 @@
+PIN!	Budi	0	1234
+1002	Siti	0	5678
+1003	Andi	99999	112233
+PIN=1004	Name=Rina	Pri=2
+PIN=	Name=Tanpa Pin
+bad pin	Nama Salah	0

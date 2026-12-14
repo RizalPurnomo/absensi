@@ -18,6 +18,7 @@ CREATE TABLE employees (
   pin VARCHAR(20) NOT NULL,                    -- ID pegawai di mesin absensi
   nik VARCHAR(20) NULL,
   name VARCHAR(150) NOT NULL,
+  device_name VARCHAR(150) NULL,               -- nama alternatif yang dikirim ke mesin (T-031)
   department_id INT UNSIGNED NOT NULL,
   position VARCHAR(100) NULL,
   join_date DATE NULL,
@@ -70,6 +71,26 @@ CREATE TABLE device_commands (                  -- antrian perintah server -> me
   acked_at DATETIME NULL,
   KEY idx_device_commands_pick (device_id, status, id),
   CONSTRAINT fk_device_commands_device FOREIGN KEY (device_id) REFERENCES devices (id)
+);
+
+CREATE TABLE device_users (                    -- snapshot pengguna mesin (T-031)
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  device_id INT UNSIGNED NOT NULL,
+  pin VARCHAR(20) NOT NULL,                    -- PIN/User ID di mesin
+  name VARCHAR(150) NULL,                      -- nama panggilan yang dikirim mesin
+  privilege SMALLINT NULL,                     -- kolom Pri bila ada
+  employee_id INT UNSIGNED NULL,               -- hasil pemetaan/auto-link
+  last_command_id BIGINT UNSIGNED NULL,        -- perintah DATA UPDATE USERINFO terakhir
+  push_status ENUM('none','queued','done','failed') NOT NULL DEFAULT 'none',
+  first_seen_at DATETIME NOT NULL,
+  last_seen_at DATETIME NOT NULL,
+  UNIQUE KEY uq_device_users_device_pin (device_id, pin),
+  KEY idx_device_users_pin (pin),
+  KEY idx_device_users_employee (employee_id),
+  KEY idx_device_users_push_status (push_status),
+  CONSTRAINT fk_device_users_device FOREIGN KEY (device_id) REFERENCES devices (id),
+  CONSTRAINT fk_device_users_employee FOREIGN KEY (employee_id) REFERENCES employees (id),
+  CONSTRAINT fk_device_users_last_command FOREIGN KEY (last_command_id) REFERENCES device_commands (id)
 );
 
 CREATE TABLE adms_request_logs (                -- debug payload; hanya created_at; retensi 14 hari

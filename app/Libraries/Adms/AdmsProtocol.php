@@ -29,6 +29,9 @@ final class AdmsProtocol
     /** Nama tabel ATTLOG pada parameter `table`. */
     public const ATTLOG_TABLE = 'ATTLOG';
 
+    /** Nama tabel USERINFO (daftar pegawai mesin) pada parameter `table`. */
+    public const USERINFO_TABLE = 'USERINFO';
+
     /** Batas ukuran body request ADMS, dalam byte (2 MB). */
     public const MAX_BODY_BYTES = 2_097_152;
 }

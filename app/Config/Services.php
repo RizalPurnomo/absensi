@@ -6,6 +6,7 @@ namespace Config;
 
 use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
+use App\Libraries\Adms\DeviceUserParser;
 use App\Domain\Attendance\AttendanceCalculator;
 use App\Domain\Attendance\PunchResolver;
 use App\Domain\Device\DevicePresence;
@@ -19,6 +20,7 @@ use App\Repositories\CalculationRunRepository;
 use App\Repositories\DashboardRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DeviceRepository;
+use App\Repositories\DeviceUserRepository;
 use App\Repositories\EmployeeExceptionRepository;
 use App\Repositories\EmployeeRepository;
 use App\Repositories\ExceptionTypeRepository;
@@ -42,6 +44,7 @@ use App\Services\DashboardService;
 use App\Services\DayContextBuilder;
 use App\Services\DepartmentService;
 use App\Services\DeviceService;
+use App\Services\DeviceUserService;
 use App\Services\EmployeeExceptionService;
 use App\Services\EmployeeService;
 use App\Services\ExceptionTypeService;
@@ -153,6 +156,29 @@ class Services extends BaseService
             new AdmsParser(),
             new AdmsResponseBuilder(),
             self::calculationService(),
+            self::deviceUserService(),
+        );
+    }
+
+    /**
+     * Membuat layanan penerimaan data pengguna mesin (`USERINFO`).
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return DeviceUserService layanan parsing dan penyimpanan pengguna mesin
+     */
+    public static function deviceUserService(bool $getShared = true): DeviceUserService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('deviceUserService');
+        }
+
+        $connection = db_connect();
+
+        return new DeviceUserService(
+            new DeviceUserParser(),
+            new DeviceUserRepository($connection),
+            new AdmsRepository($connection),
         );
     }
 

@@ -37,7 +37,7 @@ Encrypt=None
 
 **2) Kirim data** — `POST /iclock/cdata?SN=<serial>&table=ATTLOG&Stamp=<stamp>`
 
-Body: satu baris per tap, kolom dipisah karakter TAB: `PIN`, `YYYY-MM-DD HH:MM:SS`, `Status`, `Verify`, `WorkCode`, dst. Contoh: `1001`, `2026-11-04 07:52:10`, `0`, `1`, `0`. Kolom setelah waktu bersifat opsional dan nilainya beragam antar firmware — simpan apa adanya dan **jangan dijadikan dasar logika bisnis**. Respons: `OK` (HTTP 200) setelah transaksi database berhasil. Untuk `table` selain ATTLOG (OPERLOG, ATTPHOTO, dll.): catat di `adms_request_logs`, balas `OK`.
+Body: satu baris per tap, kolom dipisah karakter TAB: `PIN`, `YYYY-MM-DD HH:MM:SS`, `Status`, `Verify`, `WorkCode`, dst. Contoh: `1001`, `2026-11-04 07:52:10`, `0`, `1`, `0`. Kolom setelah waktu bersifat opsional dan nilainya beragam antar firmware — simpan apa adanya dan **jangan dijadikan dasar logika bisnis**. Respons: `OK` (HTTP 200) setelah transaksi database berhasil. `table=USERINFO` diuraikan pada §5.5.1. Untuk `table` lain (OPERLOG, ATTPHOTO, dll.): catat di `adms_request_logs`, balas `OK`.
 
 **3) Polling perintah** — `GET /iclock/getrequest?SN=<serial>`
 
@@ -64,6 +64,22 @@ Body: satu atau lebih baris `ID=<id>&Return=<kode>&CMD=<nama>`. `Return=0` → s
 5. Catat jumlah diterima/ditolak/duplikat ke log aplikasi; balas `OK`.
 6. Saat admin mengaktifkan device `pending`, seluruh `raw_logs` device tersebut yang belum diproses di-enqueue.
 
+### 5.5.1 Data pengguna mesin (`table=USERINFO`)
+
+Mesin dapat mengirim daftar penggunanya (`POST /iclock/cdata?SN=<serial>&table=USERINFO`) sebagai respons perintah `DATA QUERY USERINFO`. Parser `DeviceUserParser` menerima dua bentuk baris:
+
+- **Posisional TAB**: `PIN`, `Name`, `Pri`, `Passwd`, `Card`, `Grp`, `TZ`. Hanya kolom 1–3 yang dibaca.
+- **Pasangan `key=value`**: `PIN=1001`, `Name=Budi`, `Pri=0`, `Passwd=...`, `Card=...`; pemisah TAB (cadangan `&`).
+
+Aturan:
+
+- PIN wajib cocok `^[A-Za-z0-9_-]{1,20}$`. Nama dipangkas, karakter kendali dibuang, dan dipotong 150 karakter; nama kosong menjadi `NULL`. Privilege hanya diterima bila bilangan 0–32767.
+- **Password dan card tidak pernah disimpan** dan tidak pernah dicatat. Body USERINFO tidak ditulis ke `adms_request_logs`; log aplikasi hanya memuat jumlah valid/ditolak/baru/diperbarui.
+- Baris rusak dilewati tanpa menggagalkan batch dan dibalas `OK`.
+- Penyimpanan idempoten per `(device_id, pin)`: kiriman ulang memperbarui nama, privilege, dan `last_seen_at`, tidak menggandakan baris, dan tidak menghapus `employee_id` hasil pemetaan yang sudah ada.
+- PIN yang cocok dengan `employees.pin` langsung diisi `device_users.employee_id`; PIN lain dibiarkan `NULL` untuk dipetakan admin.
+- Device `disabled` tidak menyimpan apa pun; device `pending` tetap menyimpan snapshot.
+
 ### 5.6 Keamanan dan ketahanan
 
 - Validasi SN dengan regex; jangan memercayai header lain.
@@ -74,8 +90,9 @@ Body: satu atau lebih baris `ID=<id>&Return=<kode>&CMD=<nama>`. `Return=0` → s
 
 ### 5.7 Pengujian
 
-- Fixture di `tests/_support/adms/`: `attlog_valid.txt`, `attlog_with_bad_lines.txt`, `attlog_duplicate.txt`, `devicecmd_result.txt`.
-- Feature test: handshake device baru → `pending`; push 3 tap → 3 baris; push ulang → tetap 3 baris; ada baris rusak → baris valid tetap tersimpan; device `disabled` → tidak ada yang tersimpan.
+- Fixture di `tests/_support/adms/`: `attlog_valid.txt`, `attlog_with_bad_lines.txt`, `attlog_duplicate.txt`, `devicecmd_result.txt`, `userinfo_valid.txt`, `userinfo_key_value.txt`, `userinfo_with_bad_lines.txt`.
+- Feature test: handshake device baru → `pending`; push 3 tap → 3 baris; push ulang → tetap 3 baris; ada baris rusak → baris valid tetap tersimpan; device `disabled` → tidak ada yang tersimpan; push USERINFO → snapshot tersimpan, body log `NULL`, password tidak tersimpan.
+- Unit test: `DeviceUserParserTest` memverifikasi format posisional, `key=value`, baris rusak, dan penyaringan password/card.
 - Uji manual (Linux/Git Bash):
 
 ```text

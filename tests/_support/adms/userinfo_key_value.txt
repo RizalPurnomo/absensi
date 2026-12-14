@@ -1,0 +1,2 @@
+PIN=1001	Name=Budi Santoso	Pri=0	Passwd=1234	Card=112233	Grp=1	TZ=1
+PIN=1002	Name=Siti Aminah	Privilege=14
