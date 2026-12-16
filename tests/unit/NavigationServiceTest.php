@@ -24,6 +24,7 @@ final class NavigationServiceTest extends CIUnitTestCase
         self::assertSame([
             'Dashboard',
             'Device',
+            'Pegawai Mesin',
             'Departemen',
             'Pegawai',
             'Kalender Libur',
@@ -49,6 +50,7 @@ final class NavigationServiceTest extends CIUnitTestCase
         self::assertContains('Departemen', $labels);
         self::assertContains('Calculate', $labels);
         self::assertNotContains('Device', $labels);
+        self::assertNotContains('Pegawai Mesin', $labels);
         self::assertNotContains('Pengaturan', $labels);
         self::assertNotContains('Pengguna', $labels);
     }
@@ -88,6 +90,8 @@ final class NavigationServiceTest extends CIUnitTestCase
         self::assertTrue($service->isActive('/', ''));
         self::assertFalse($service->isActive('/', 'devices'));
         self::assertTrue($service->isActive('/devices', 'devices/12'));
+        self::assertTrue($service->isActive('/devices/users', 'devices/users'));
+        self::assertTrue($service->isActive('/devices/users', 'devices/users/1/edit'));
         self::assertTrue($service->isActive('/reports/raw', 'reports/raw'));
         self::assertTrue($service->isActive('/reports/raw', 'reports/raw/2026-12'));
         self::assertFalse($service->isActive('/reports/raw', 'reports/attendance'));

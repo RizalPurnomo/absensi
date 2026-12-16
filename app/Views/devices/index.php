@@ -61,6 +61,7 @@ $rows = array_map(
 <?= $this->section('title') ?>Device<?= $this->endSection() ?>
 
 <?= $this->section('page_actions') ?>
+<a class="btn btn-outline-primary btn-sm" href="<?= site_url('devices/users') ?>">Pegawai mesin</a>
 <a class="btn btn-outline-primary btn-sm" href="<?= site_url('devices/unmapped-pins') ?>">PIN belum terdaftar</a>
 <?= $this->endSection() ?>
 

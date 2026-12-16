@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Domain\Device\PinMappingResult;
+use App\Repositories\DeviceUserRepository;
 use App\Repositories\PinMappingRepository;
 use DateTimeImmutable;
 
@@ -32,10 +33,12 @@ final class PinMappingService
     /**
      * @param PinMappingRepository $repository  akses data PIN dan pegawai
      * @param CalculationService   $calculation pengelola antrian kalkulasi
+     * @param DeviceUserRepository $deviceUsers snapshot pengguna mesin yang ikut dipetakan
      */
     public function __construct(
         private readonly PinMappingRepository $repository,
         private readonly CalculationService $calculation,
+        private readonly DeviceUserRepository $deviceUsers,
     ) {
     }
 
@@ -84,6 +87,8 @@ final class PinMappingService
      *
      * Tanggal tap beserta H-1 diantrikan agar shift lintas hari ikut dihitung
      * ulang. Pengisian `employee_id` hanya menyentuh baris yang masih `NULL`.
+     * Baris `device_users` dengan PIN sama selalu dihubungkan, termasuk saat
+     * PIN tersebut tidak memiliki log lama yang belum terpetakan.
      *
      * @param string            $pin        PIN mesin yang belum terdaftar
      * @param int               $employeeId ID pegawai tujuan
@@ -103,6 +108,7 @@ final class PinMappingService
         }
 
         $dates = $this->repository->findUnmappedPunchDatesByPin($pin);
+        $this->deviceUsers->linkPinToEmployee($pin, $employeeId, $now);
 
         if ($dates === []) {
             return PinMappingResult::PinNotFound;

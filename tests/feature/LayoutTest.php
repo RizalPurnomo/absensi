@@ -49,6 +49,7 @@ final class LayoutTest extends CIUnitTestCase
         $result->assertStatus(200);
         $result->assertSee('Dashboard');
         $result->assertSee('Device');
+        $result->assertSee('Pegawai Mesin');
         $result->assertSee('Pengaturan');
         $result->assertSee('Pengguna');
     }
@@ -63,7 +64,9 @@ final class LayoutTest extends CIUnitTestCase
         $result->assertStatus(200);
         $result->assertSee('Departemen');
         $result->assertSee('Calculate');
-        $result->assertDontSee('/devices');
+        $result->assertDontSee('/devices"');
+        $result->assertDontSee('/devices/users');
+        $result->assertDontSee('Pegawai Mesin');
         $result->assertDontSee('Pengaturan');
         $result->assertDontSee('Pengguna');
     }

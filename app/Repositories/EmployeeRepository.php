@@ -104,6 +104,44 @@ final class EmployeeRepository
     }
 
     /**
+     * Mengambil pegawai untuk pilihan pemetaan PIN mesin.
+     *
+     * PIN dan status ikut ditampilkan agar admin dapat membedakan pegawai yang
+     * nomornya mirip dan melihat pegawai nonaktif sebelum memilih.
+     *
+     * @return list<array<string, mixed>> baris `id`, `employee_no`, `pin`, `name`, `status`
+     */
+    public function findPinOptions(): array
+    {
+        $rows = $this->db->table('employees')
+            ->select('id, employee_no, pin, name, status')
+            ->orderBy('name', 'ASC')
+            ->orderBy('employee_no', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mencari ID pegawai berdasarkan PIN mesin.
+     *
+     * @param string $pin PIN mesin yang sudah tersimpan
+     *
+     * @return int|null ID pegawai, atau null bila PIN belum dipakai
+     */
+    public function findIdByPin(string $pin): ?int
+    {
+        $row = $this->db->table('employees')
+            ->select('id')
+            ->where('pin', $pin)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (int) $row['id'];
+    }
+
+    /**
      * Mengambil ID seluruh pegawai berstatus aktif.
      *
      * Dipakai `attendance:nightly` untuk meng-enqueue pasangan H-1 dan hari ini.

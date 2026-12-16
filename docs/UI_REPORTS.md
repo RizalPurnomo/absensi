@@ -4,6 +4,7 @@
 | ----------------- | ----------------------------- | ------------------------------------------ |
 | Dashboard         | `/`                           | semua                                      |
 | Device            | `/devices`, `/devices/(:num)` | admin                                      |
+| Pegawai Mesin     | `/devices/users`              | admin                                      |
 | Departemen        | `/departments`                | admin, hr                                  |
 | Pegawai           | `/employees`                  | admin, hr                                  |
 | Kalender Libur    | `/holidays`                   | admin, hr                                  |
@@ -29,6 +30,7 @@
 
 - **Dashboard**: kartu jumlah device online/offline; jumlah PIN belum terdaftar; hari ini (hadir, terlambat, alpha, pending); jumlah antrian kalkulasi tertunda.
 - **Detail Device**: info mesin, status online, 50 request terakhir (dari `adms_request_logs`), tombol perintah (reboot, tarik ulang log tanggal X-Y, tarik daftar pegawai mesin), tombol aktifkan/nonaktifkan.
+- **Pegawai Mesin**: daftar `device_users` dengan filter mesin, status pemetaan (belum/sudah terhubung), dan pencarian PIN/nama mesin/nama pegawai. Baris belum terhubung dapat dipetakan ke pegawai yang ada atau dibuatkan pegawai baru dengan PIN dari mesin; keduanya mengisi `raw_logs` lama dan mengantrikan tanggalnya ke kalkulasi. Tautan ke halaman PIN belum terdaftar dan detail device tersedia di bagian aksi halaman.
 - **Schedule**: grid bulanan; baris = pegawai (filter departemen), kolom = tanggal, sel = kode shift atau OFF. Klik sel untuk memilih shift; pilih rentang untuk penugasan massal; tombol Generate dari Pola.
 - **Calculate**: pilih periode dan departemen → tombol Hitung Ulang (enqueue manual) → tampilkan sisa antrian dan hasil `calculation_runs`; daftar baris yang perlu koreksi (`INCOMPLETE`/`PENDING`) dengan form override manual; **peringatan** untuk pegawai aktif yang sama sekali tidak punya jadwal pada periode itu (agar tidak diam-diam terbaca `OFF`).
 

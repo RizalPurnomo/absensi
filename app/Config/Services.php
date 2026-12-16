@@ -179,6 +179,9 @@ class Services extends BaseService
             new DeviceUserParser(),
             new DeviceUserRepository($connection),
             new AdmsRepository($connection),
+            new EmployeeRepository($connection),
+            self::employeeService(),
+            self::pinMappingService(),
         );
     }
 
@@ -305,6 +308,7 @@ class Services extends BaseService
         return new PinMappingService(
             new PinMappingRepository($connection),
             self::calculationService(),
+            new DeviceUserRepository($connection),
         );
     }
 

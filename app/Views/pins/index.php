@@ -72,6 +72,7 @@ $rows = array_map(
 
 <?= $this->section('page_actions') ?>
 <a class="btn btn-outline-secondary btn-sm" href="<?= site_url('devices') ?>">Kembali ke device</a>
+<a class="btn btn-outline-primary btn-sm" href="<?= site_url('devices/users') ?>">Pegawai mesin</a>
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>

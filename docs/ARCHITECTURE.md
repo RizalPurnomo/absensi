@@ -39,6 +39,7 @@ absensi/
 │   ├── Config/                   # Routes, Filters, Services (+ Attendance.php: default Policy)
 │   ├── Controllers/
 │   │   ├── Adms/IclockController.php
+│   │   ├── DeviceUserController.php  # halaman Pegawai Mesin (admin)
 │   │   ├── Master/               # Department, Employee, Holiday, Shift, Exception
 │   │   ├── Process/              # Schedule, Calculate
 │   │   └── Report/               # RawData, Attendance, Summary

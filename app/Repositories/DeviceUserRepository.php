@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Libraries\Adms\DeviceUserRecord;
+use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
 use RuntimeException;
@@ -24,11 +25,125 @@ final class DeviceUserRepository
     /** Batas kolom `device_users.name`. */
     private const NAME_MAX_LENGTH = 150;
 
+    /** Kolom daftar pengguna mesin beserta mesin dan pegawai terkait. */
+    private const LIST_COLUMNS = 'du.id, du.device_id, du.pin, du.name, du.privilege, du.employee_id, '
+        . 'du.last_command_id, du.push_status, du.first_seen_at, du.last_seen_at, '
+        . 'd.name AS device_name, d.serial_number, e.name AS employee_name, e.employee_no';
+
     /**
      * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
      */
     public function __construct(private readonly BaseConnection $db)
     {
+    }
+
+    /**
+     * Menghitung jumlah pengguna mesin yang cocok dengan filter halaman.
+     *
+     * @param string $search   kata kunci PIN/nama mesin/nama pegawai, atau string kosong
+     * @param int    $deviceId ID device, atau 0 untuk semua mesin
+     * @param string $mapping  `mapped`, `unmapped`, atau string kosong untuk semua
+     *
+     * @return int jumlah baris yang cocok
+     */
+    public function countFiltered(string $search, int $deviceId, string $mapping): int
+    {
+        $builder = $this->listBuilder();
+
+        $this->applyFilters($builder, $search, $deviceId, $mapping);
+
+        return $builder->countAllResults();
+    }
+
+    /**
+     * Mengambil satu halaman pengguna mesin beserta status pemetaannya.
+     *
+     * @param string $search   kata kunci PIN/nama mesin/nama pegawai, atau string kosong
+     * @param int    $deviceId ID device, atau 0 untuk semua mesin
+     * @param string $mapping  `mapped`, `unmapped`, atau string kosong untuk semua
+     * @param int    $limit    jumlah baris maksimum
+     * @param int    $offset   jumlah baris yang dilewati
+     *
+     * @return list<array<string, mixed>> baris pengguna mesin terurut nama mesin lalu PIN
+     */
+    public function findPage(
+        string $search,
+        int $deviceId,
+        string $mapping,
+        int $limit,
+        int $offset,
+    ): array {
+        $builder = $this->listBuilder();
+
+        $this->applyFilters($builder, $search, $deviceId, $mapping);
+
+        $rows = $builder
+            ->orderBy('d.name', 'ASC')
+            ->orderBy('du.pin', 'ASC')
+            ->limit($limit, $offset)
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mencari satu pengguna mesin berdasarkan ID barisnya.
+     *
+     * @param int $id ID baris `device_users`
+     *
+     * @return array<string, mixed>|null baris beserta mesin dan pegawai, atau null
+     */
+    public function findById(int $id): ?array
+    {
+        $row = $this->listBuilder()
+            ->where('du.id', $id)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Mengambil seluruh mesin untuk pilihan filter halaman.
+     *
+     * @return list<array<string, mixed>> baris `id`, `name`, `serial_number`, `status`
+     */
+    public function findDeviceOptions(): array
+    {
+        $rows = $this->db->table('devices')
+            ->select('id, name, serial_number, status')
+            ->orderBy('name', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Menghubungkan seluruh baris pengguna mesin dengan PIN tertentu ke pegawai.
+     *
+     * Pemetaan berlaku lintas mesin karena PIN adalah identitas pengguna pada
+     * perangkat, bukan identitas baris. Baris yang sudah terhubung ke pegawai
+     * lain ikut diperbarui agar tampilan tidak menyisakan pemetaan lama.
+     *
+     * @param string            $pin        PIN mesin
+     * @param int               $employeeId ID pegawai tujuan
+     * @param DateTimeImmutable $now        waktu pemetaan
+     *
+     * @return int jumlah baris `device_users` yang benar-benar berubah
+     */
+    public function linkPinToEmployee(string $pin, int $employeeId, DateTimeImmutable $now): int
+    {
+        $this->db->table('device_users')
+            ->where('pin', $pin)
+            ->update([
+                'employee_id' => $employeeId,
+                'updated_at'  => $now->format('Y-m-d H:i:s'),
+            ]);
+
+        return $this->db->affectedRows();
     }
 
     /**
@@ -169,6 +284,59 @@ final class DeviceUserRepository
         }
 
         return $map;
+    }
+
+    /**
+     * Menyusun query dasar daftar pengguna mesin beserta relasinya.
+     *
+     * @return BaseBuilder<BaseConnection<mixed, mixed>> builder terpilih kolom daftar
+     */
+    private function listBuilder(): BaseBuilder
+    {
+        return $this->db->table('device_users du')
+            ->select(self::LIST_COLUMNS, false)
+            ->join('devices d', 'd.id = du.device_id', 'inner')
+            ->join('employees e', 'e.id = du.employee_id', 'left');
+    }
+
+    /**
+     * Menerapkan pencarian, filter mesin, dan status pemetaan pada query.
+     *
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder  query daftar
+     * @param string                                    $search   kata kunci, atau string kosong
+     * @param int                                       $deviceId ID device, atau 0 untuk semua
+     * @param string                                    $mapping  `mapped`, `unmapped`, atau string kosong
+     */
+    private function applyFilters(
+        BaseBuilder $builder,
+        string $search,
+        int $deviceId,
+        string $mapping,
+    ): void {
+        $keyword = trim($search);
+
+        if ($keyword !== '') {
+            $builder->groupStart()
+                ->like('du.pin', $keyword)
+                ->orLike('du.name', $keyword)
+                ->orLike('d.name', $keyword)
+                ->orLike('d.serial_number', $keyword)
+                ->orLike('e.name', $keyword)
+                ->orLike('e.employee_no', $keyword)
+                ->groupEnd();
+        }
+
+        if ($deviceId > 0) {
+            $builder->where('du.device_id', $deviceId);
+        }
+
+        if ($mapping === 'mapped') {
+            $builder->where('du.employee_id IS NOT NULL', null, false);
+        }
+
+        if ($mapping === 'unmapped') {
+            $builder->where('du.employee_id IS NULL', null, false);
+        }
     }
 
     /**

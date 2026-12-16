@@ -77,6 +77,7 @@ final class NavigationService
         return [
             new MenuItem('Dashboard', '/', $allRoles),
             new MenuItem('Device', '/devices', [Role::Admin]),
+            new MenuItem('Pegawai Mesin', '/devices/users', [Role::Admin]),
             new MenuItem('Departemen', '/departments', [Role::Admin, Role::Hr]),
             new MenuItem('Pegawai', '/employees', [Role::Admin, Role::Hr]),
             new MenuItem('Kalender Libur', '/holidays', [Role::Admin, Role::Hr]),
