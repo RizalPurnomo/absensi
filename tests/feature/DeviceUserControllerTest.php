@@ -104,6 +104,8 @@ final class DeviceUserControllerTest extends CIUnitTestCase
 
         $all->assertStatus(200);
         $all->assertSee('Pegawai Mesin');
+        $all->assertSee('Kirim semua nama');
+        $all->assertSee('Kirim nama');
         $all->assertSee('9999');
         $all->assertSee('Budi Mesin');
         $all->assertSee('Sari');
@@ -426,6 +428,73 @@ final class DeviceUserControllerTest extends CIUnitTestCase
             'name'          => 'Budi Santoso',
             'department_id' => '1',
         ], $this->authSession('admin'));
+    }
+
+    /**
+     * Memastikan aksi per baris hanya mengantrikan perintah pada device aktif.
+     */
+    public function testPushNameQueuesCommandForActiveDeviceOnly(): void
+    {
+        $this->insertDeviceUser(1, 1, '1001', 'Budi', 5);
+        $this->insertDeviceUser(2, 2, '1001', 'Budi', 5);
+        $this->db->table('devices')->where('id', 2)->update(['status' => 'disabled']);
+
+        $result = $this->postWithCsrf('devices/users/1/push-name', [], $this->authSession('admin'));
+
+        $result->assertRedirectTo('/devices/users');
+        $result->assertSessionHas('success');
+
+        $commands = $this->db->table('device_commands')->get()->getResultArray();
+        self::assertCount(1, $commands);
+        self::assertSame(1, (int) $commands[0]['device_id']);
+        self::assertStringContainsString('PIN=1001', (string) $commands[0]['command_text']);
+        self::assertStringContainsString('Name=Pegawai Lima', (string) $commands[0]['command_text']);
+
+        $statuses = array_map(
+            static fn (array $row): string => (string) $row['push_status'],
+            $this->db->table('device_users')->orderBy('id', 'ASC')->get()->getResultArray(),
+        );
+        self::assertSame(['queued', 'none'], $statuses);
+    }
+
+    /**
+     * Memastikan kirim semua hanya mencakup pegawai terhubung pada device aktif.
+     */
+    public function testPushAllQueuesCommandsForMappedActiveUsers(): void
+    {
+        $this->db->table('devices')->insert([
+            'id'            => 3,
+            'serial_number' => 'DEV003',
+            'name'          => 'Mesin Nonaktif',
+            'timezone'      => 'Asia/Jakarta',
+            'status'        => 'disabled',
+            'created_at'    => self::NOW,
+        ]);
+        $this->insertDeviceUser(1, 1, '1001', 'Budi', 5);
+        $this->insertDeviceUser(2, 2, '1001', 'Budi', 5);
+        $this->insertDeviceUser(3, 3, '1001', 'Budi', 5);
+        $this->insertDeviceUser(4, 1, '8888', 'Sari', null);
+
+        $result = $this->postWithCsrf('devices/users/push-all', [], $this->authSession('admin'));
+
+        $result->assertRedirectTo('/devices/users');
+        $result->assertSessionHas('success');
+
+        $commands = $this->db->table('device_commands')
+            ->select('device_id')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+        self::assertSame([1, 2], array_map(
+            static fn (array $row): int => (int) $row['device_id'],
+            $commands,
+        ));
+
+        $statuses = array_map(
+            static fn (array $row): string => (string) $row['push_status'],
+            $this->db->table('device_users')->orderBy('id', 'ASC')->get()->getResultArray(),
+        );
+        self::assertSame(['queued', 'queued', 'none', 'none'], $statuses);
     }
 
     /**

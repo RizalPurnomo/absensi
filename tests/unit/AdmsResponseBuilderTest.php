@@ -92,14 +92,26 @@ final class AdmsResponseBuilderTest extends CIUnitTestCase
     }
 
     /**
-     * Memastikan spasi dan baris baru pada teks perintah tidak memecah format.
+     * Memastikan TAB pada teks perintah dipertahankan untuk format USERINFO.
      */
-    public function testCommandCollapsesWhitespace(): void
+    public function testCommandPreservesTabs(): void
     {
         self::assertSame(
-            'C:7:DATA QUERY ATTLOG',
-            (new AdmsResponseBuilder())->command(7, "DATA\nQUERY\tATTLOG"),
+            "C:7:DATA UPDATE USERINFO PIN=1001\tName=Budi",
+            (new AdmsResponseBuilder())->command(7, "DATA UPDATE USERINFO PIN=1001\tName=Budi"),
         );
+    }
+
+    /**
+     * Memastikan CR/LF dibuang sehingga tidak ada baris respons baru.
+     */
+    public function testCommandStripsOnlyLineBreaks(): void
+    {
+        $response = (new AdmsResponseBuilder())->command(8, "REBOOT\r\nDATA QUERY USERINFO");
+
+        self::assertSame('C:8:REBOOTDATA QUERY USERINFO', $response);
+        self::assertStringNotContainsString("\r", $response);
+        self::assertStringNotContainsString("\n", $response);
     }
 
     /**

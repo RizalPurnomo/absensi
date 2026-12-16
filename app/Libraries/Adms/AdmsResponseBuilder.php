@@ -113,8 +113,9 @@ final class AdmsResponseBuilder
     /**
      * Menyusun perintah untuk dikirim saat mesin melakukan polling.
      *
-     * Teks perintah dirapatkan spasinya agar baris baru tidak memecah format
-     * `C:<id>:<perintah>` yang diharapkan firmware.
+     * Karakter CR/LF dibuang agar tidak memecah format `C:<id>:<perintah>`
+     * yang diharapkan firmware. TAB dipertahankan karena dipakai sebagai
+     * pemisah kolom pada perintah `DATA UPDATE USERINFO`.
      *
      * @param int    $id          ID baris `device_commands`
      * @param string $commandText teks perintah dari database, misalnya `REBOOT`
@@ -131,9 +132,9 @@ final class AdmsResponseBuilder
             throw new InvalidArgumentException('ID perintah harus bilangan positif.');
         }
 
-        $normalized = trim((string) preg_replace('/\s+/u', ' ', $commandText));
+        $normalized = str_replace(["\r", "\n"], '', $commandText);
 
-        if ($normalized === '') {
+        if (trim($normalized) === '') {
             throw new InvalidArgumentException('Teks perintah tidak boleh kosong.');
         }
 

@@ -213,6 +213,8 @@ $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function 
     $routes->get('users/(:num)/create-employee', 'DeviceUserController::createEmployeeForm/$1');
     $routes->post('users/(:num)/create-employee', 'DeviceUserController::createEmployee/$1');
     $routes->post('users/(:num)/link', 'DeviceUserController::link/$1');
+    $routes->post('users/(:num)/push-name', 'DeviceUserController::pushName/$1');
+    $routes->post('users/push-all', 'DeviceUserController::pushAll');
     $routes->get('(:num)', 'DeviceController::show/$1');
     $routes->post('(:num)/activate', 'DeviceController::activate/$1');
     $routes->post('(:num)/deactivate', 'DeviceController::deactivate/$1');

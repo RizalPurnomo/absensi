@@ -27,6 +27,7 @@ $employeeNoValue = (string) old('employee_no', $employee['employee_no'] ?? '');
 $pinValue        = (string) old('pin', $employee['pin'] ?? '');
 $nikValue        = (string) old('nik', $employee['nik'] ?? '');
 $nameValue       = (string) old('name', $employee['name'] ?? '');
+$deviceNameValue = (string) old('device_name', $employee['device_name'] ?? '');
 $departmentValue = (string) old('department_id', $employee['department_id'] ?? '');
 $positionValue   = (string) old('position', $employee['position'] ?? '');
 $joinValue       = (string) old('join_date', $employee['join_date'] ?? '');
@@ -114,6 +115,19 @@ $resignValue     = (string) old('resign_date', $employee['resign_date'] ?? '');
                                 maxlength="150"
                                 required
                             >
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label" for="device_name">Nama di mesin</label>
+                            <input
+                                class="form-control"
+                                id="device_name"
+                                name="device_name"
+                                type="text"
+                                value="<?= esc($deviceNameValue, 'attr') ?>"
+                                maxlength="150"
+                            >
+                            <div class="form-text">Kosongkan untuk memakai nama lengkap.</div>
                         </div>
 
                         <div class="col-md-4">

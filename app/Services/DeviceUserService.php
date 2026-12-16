@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Domain\Audit\AuditActor;
 use App\Domain\Device\DeviceUserCreateResult;
+use App\Domain\Device\DeviceUserPushStatus;
 use App\Domain\Device\DeviceUserLinkResult;
 use App\Domain\Employee\EmployeeSaveResult;
 use App\Libraries\Adms\DeviceUserParser;
@@ -185,6 +186,25 @@ final class DeviceUserService
         $this->pinMapping->map($pin, $employeeId, $now);
 
         return DeviceUserLinkResult::Linked;
+    }
+
+    /**
+     * Menyimpan hasil ack perintah pada baris pengguna mesin terkait.
+     *
+     * @param int                  $deviceId ID device pengirim ack
+     * @param int                  $commandId ID perintah yang diakui
+     * @param DeviceUserPushStatus $status   status baru pengguna mesin
+     * @param DateTimeImmutable    $now      waktu ack diterima
+     *
+     * @return int jumlah baris yang berubah
+     */
+    public function markPushResult(
+        int $deviceId,
+        int $commandId,
+        DeviceUserPushStatus $status,
+        DateTimeImmutable $now,
+    ): int {
+        return $this->repository->markPushResult($deviceId, $commandId, $status, $now);
     }
 
     /**

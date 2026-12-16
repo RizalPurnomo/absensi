@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Domain\Device\DeviceStatus;
+use App\Domain\Device\DeviceUserPushStatus;
 use App\Libraries\Adms\DeviceUserRecord;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
@@ -28,7 +30,8 @@ final class DeviceUserRepository
     /** Kolom daftar pengguna mesin beserta mesin dan pegawai terkait. */
     private const LIST_COLUMNS = 'du.id, du.device_id, du.pin, du.name, du.privilege, du.employee_id, '
         . 'du.last_command_id, du.push_status, du.first_seen_at, du.last_seen_at, '
-        . 'd.name AS device_name, d.serial_number, e.name AS employee_name, e.employee_no';
+        . 'd.name AS device_name, d.serial_number, d.status AS device_status, '
+        . 'e.name AS employee_name, e.device_name AS employee_device_name, e.employee_no';
 
     /**
      * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
@@ -102,6 +105,88 @@ final class DeviceUserRepository
             ->getRowArray();
 
         return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Mengambil pengguna mesin dengan PIN tertentu pada device aktif.
+     *
+     * @param string $pin PIN mesin yang akan disinkronkan
+     *
+     * @return list<array<string, mixed>> baris pengguna beserta nama pegawai
+     */
+    public function findActiveByPin(string $pin): array
+    {
+        $rows = $this->listBuilder()
+            ->where('du.pin', $pin)
+            ->where('d.status', DeviceStatus::Active->value)
+            ->orderBy('du.device_id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Mengambil seluruh pegawai mesin yang terhubung pada device aktif.
+     *
+     * @return list<array<string, mixed>> baris pengguna siap dikirim namanya
+     */
+    public function findPushableAll(): array
+    {
+        $rows = $this->listBuilder()
+            ->where('du.employee_id IS NOT NULL', null, false)
+            ->where('d.status', DeviceStatus::Active->value)
+            ->orderBy('du.device_id', 'ASC')
+            ->orderBy('du.pin', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): array => (array) $row, $rows);
+    }
+
+    /**
+     * Menandai satu baris pengguna bahwa perintah update nama sudah diantrikan.
+     *
+     * @param int               $userId    ID baris `device_users`
+     * @param int               $commandId ID perintah yang dibuat
+     * @param DateTimeImmutable $now       waktu antrian
+     */
+    public function markPushQueued(int $userId, int $commandId, DateTimeImmutable $now): void
+    {
+        $this->db->table('device_users')
+            ->where('id', $userId)
+            ->update([
+                'last_command_id' => $commandId,
+                'push_status'     => DeviceUserPushStatus::Queued->value,
+                'updated_at'      => $now->format('Y-m-d H:i:s'),
+            ]);
+    }
+
+    /**
+     * Menyimpan hasil pengakuan perintah pada baris pengguna terkait.
+     *
+     * @param int                    $deviceId ID device pengirim ack
+     * @param int                    $commandId ID perintah yang diakui
+     * @param DeviceUserPushStatus   $status   status `done` atau `failed`
+     * @param DateTimeImmutable      $now      waktu ack diterima
+     *
+     * @return int jumlah baris yang berubah
+     */
+    public function markPushResult(
+        int $deviceId,
+        int $commandId,
+        DeviceUserPushStatus $status,
+        DateTimeImmutable $now,
+    ): int {
+        $this->db->table('device_users')
+            ->where('device_id', $deviceId)
+            ->where('last_command_id', $commandId)
+            ->update([
+                'push_status' => $status->value,
+                'updated_at'  => $now->format('Y-m-d H:i:s'),
+            ]);
+
+        return $this->db->affectedRows();
     }
 
     /**
@@ -188,7 +273,7 @@ final class DeviceUserRepository
 
             if (! isset($existing[$pin])) {
                 $insertRows[] = $row + [
-                    'push_status'   => 'none',
+                    'push_status'   => DeviceUserPushStatus::None->value,
                     'first_seen_at' => $nowText,
                     'last_seen_at'  => $nowText,
                     'created_at'    => $nowText,

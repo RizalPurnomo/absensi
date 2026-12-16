@@ -48,7 +48,7 @@ final class InitialSeederTest extends CIUnitTestCase
         $this->seed(InitialSeeder::class);
 
         self::assertSame(4, $this->db->table('exception_types')->countAllResults());
-        self::assertSame(8, $this->db->table('settings')->countAllResults());
+        self::assertSame(9, $this->db->table('settings')->countAllResults());
 
         $sakit = $this->fetchRow('exception_types', 'code', 'SAKIT');
         self::assertSame(0, (int) $sakit['counts_as_present']);
@@ -59,6 +59,7 @@ final class InitialSeederTest extends CIUnitTestCase
         self::assertSame(1, (int) $dinas['counts_as_present']);
 
         self::assertSame('from_start', $this->fetchRow('settings', 'setting_key', 'late_mode')['setting_value']);
+        self::assertSame('1', $this->fetchRow('settings', 'setting_key', 'employee_name_sync')['setting_value']);
         self::assertSame(
             'Asia/Jakarta',
             $this->fetchRow('settings', 'setting_key', 'company_timezone')['setting_value'],
@@ -92,7 +93,7 @@ final class InitialSeederTest extends CIUnitTestCase
         $this->seed(InitialSeeder::class);
 
         self::assertSame(4, $this->db->table('exception_types')->countAllResults());
-        self::assertSame(8, $this->db->table('settings')->countAllResults());
+        self::assertSame(9, $this->db->table('settings')->countAllResults());
         self::assertSame(
             1,
             $this->db->table('users')->where('username', self::ADMIN_USERNAME)->countAllResults(),

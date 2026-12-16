@@ -60,6 +60,7 @@ final class SettingsControllerTest extends CIUnitTestCase
             ['offday_overtime_min_min', '30', 'Minimum lembur hari libur'],
             ['offday_overtime_step_min', '30', 'Kelipatan lembur hari libur'],
             ['adms_auto_register', '1', 'Auto-register device'],
+            ['employee_name_sync', '1', 'Sinkron nama pegawai ke mesin'],
             ['company_timezone', 'Asia/Jakarta', 'Zona waktu perusahaan'],
         ];
 
@@ -97,6 +98,7 @@ final class SettingsControllerTest extends CIUnitTestCase
         $result->assertSee('from_start');
         $result->assertSee('Asia/Jakarta');
         $result->assertSee('late_mode');
+        $result->assertSee('Sinkron nama pegawai ke mesin');
     }
 
     /**
@@ -112,6 +114,7 @@ final class SettingsControllerTest extends CIUnitTestCase
             'offday_overtime_min_min'  => '45',
             'offday_overtime_step_min' => '15',
             'adms_auto_register'       => '0',
+            'employee_name_sync'       => '0',
             'company_timezone'         => 'Asia/Makassar',
         ]), $this->authSession());
 
@@ -125,9 +128,10 @@ final class SettingsControllerTest extends CIUnitTestCase
         self::assertSame('45', $this->settingValue('offday_overtime_min_min'));
         self::assertSame('15', $this->settingValue('offday_overtime_step_min'));
         self::assertSame('0', $this->settingValue('adms_auto_register'));
+        self::assertSame('0', $this->settingValue('employee_name_sync'));
         self::assertSame('Asia/Makassar', $this->settingValue('company_timezone'));
 
-        self::assertSame(8, $this->db->table('audit_logs')->countAllResults());
+        self::assertSame(9, $this->db->table('audit_logs')->countAllResults());
 
         $audit = $this->auditFor('late_mode');
         self::assertSame('settings', (string) $audit['entity']);
@@ -256,6 +260,7 @@ final class SettingsControllerTest extends CIUnitTestCase
             'offday_overtime_min_min'  => '30',
             'offday_overtime_step_min' => '30',
             'adms_auto_register'       => '1',
+            'employee_name_sync'       => '1',
             'company_timezone'         => 'Asia/Jakarta',
         ], $overrides);
     }

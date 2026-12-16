@@ -21,7 +21,8 @@ use DateTimeZone;
  * meneruskan input tervalidasi ke `DeviceUserService`; aturan pemetaan PIN,
  * pengisian log lama, dan antrian kalkulasi berada di service.
  *
- * Aturan bisnis: docs/TASKS.md T-033 dan docs/UI_REPORTS.md §7.3.
+ * Aturan bisnis: docs/TASKS.md T-033/T-034, docs/UI_REPORTS.md §7.3, dan
+ * docs/ADMS_PROTOCOL.md §5.3.
  */
 final class DeviceUserController extends BaseController
 {
@@ -197,6 +198,50 @@ final class DeviceUserController extends BaseController
         return redirect()
             ->to(site_url('devices/users'))
             ->with('success', 'PIN mesin berhasil dihubungkan ke pegawai.');
+    }
+
+    /**
+     * Mengantrikan update nama untuk satu pengguna mesin.
+     *
+     * @param int $id ID baris `device_users`
+     *
+     * @return RedirectResponse pengalihan kembali ke daftar pengguna mesin
+     *
+     * @throws PageNotFoundException bila baris pengguna mesin tidak ditemukan
+     */
+    public function pushName(int $id): RedirectResponse
+    {
+        $user = Services::deviceUserService()->find($id);
+
+        if ($user === null) {
+            throw PageNotFoundException::forPageNotFound('Pengguna mesin tidak ditemukan.');
+        }
+
+        $queued = Services::employeeNameSyncService()->queueForUser($id, $this->now());
+
+        if (! $queued) {
+            return redirect()
+                ->to(site_url('devices/users'))
+                ->with('info', 'PIN belum terhubung ke pegawai atau mesin tidak aktif.');
+        }
+
+        return redirect()
+            ->to(site_url('devices/users'))
+            ->with('success', 'Perintah update nama berhasil diantrikan.');
+    }
+
+    /**
+     * Mengantrikan update nama untuk seluruh pegawai pada mesin aktif.
+     *
+     * @return RedirectResponse pengalihan kembali ke daftar pengguna mesin
+     */
+    public function pushAll(): RedirectResponse
+    {
+        $result = Services::employeeNameSyncService()->queueAll($this->now());
+
+        return redirect()
+            ->to(site_url('devices/users'))
+            ->with('success', 'Perintah update nama diantrikan untuk ' . $result['queued'] . ' pengguna mesin.');
     }
 
     /**

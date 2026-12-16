@@ -454,6 +454,148 @@ final class EmployeeControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan form pegawai menyediakan field nama mesin.
+     */
+    public function testFormShowsDeviceNameField(): void
+    {
+        $result = $this->getWithSession('employees/new', 'admin');
+
+        $result->assertStatus(200);
+        $result->assertSee('Nama di mesin');
+        $result->assertSee('name="device_name"');
+    }
+
+    /**
+     * Memastikan nama mesin ikut tersimpan saat pegawai dibuat.
+     */
+    public function testCreateStoresDeviceName(): void
+    {
+        $result = $this->postWithCsrf('employees', $this->validForm([
+            'device_name' => 'Andi Mesin',
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/employees');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('employees')->where('employee_no', 'E020')->get()->getRowArray();
+        self::assertIsArray($row);
+        self::assertSame('Andi Mesin', (string) $row['device_name']);
+    }
+
+    /**
+     * Memastikan perubahan nama menghasilkan satu perintah per device aktif bermodel PIN sama.
+     */
+    public function testNameChangeQueuesOneCommandPerActiveDeviceWithPin(): void
+    {
+        $this->insertDevice(1, 'active');
+        $this->insertDevice(2, 'active');
+        $this->insertDevice(3, 'disabled');
+        $this->insertDevice(4, 'active');
+        $this->insertDeviceUser(1, 1, '2001', 10);
+        $this->insertDeviceUser(2, 2, '2001', 10);
+        $this->insertDeviceUser(3, 3, '2001', 10);
+        $this->insertDeviceUser(4, 4, '2002', 11);
+
+        $result = $this->postWithCsrf('employees/10', $this->validForm([
+            'employee_no' => 'E010',
+            'pin'         => '2001',
+            'name'        => 'Andi Pratama Baru',
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/employees');
+        $result->assertSessionHas('success');
+
+        $commands = $this->db->table('device_commands')
+            ->select('device_id, command_text')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        self::assertCount(2, $commands);
+        self::assertSame([1, 2], array_map(static fn (array $row): int => (int) $row['device_id'], $commands));
+
+        foreach ($commands as $command) {
+            self::assertStringContainsString('DATA UPDATE USERINFO PIN=2001', (string) $command['command_text']);
+            self::assertStringContainsString("Name=Andi Pratama Baru", (string) $command['command_text']);
+        }
+
+        $statuses = $this->db->table('device_users')
+            ->select('device_id, push_status, last_command_id')
+            ->orderBy('device_id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        self::assertSame(['queued', 'queued', 'none', 'none'], array_map(
+            static fn (array $row): string => (string) $row['push_status'],
+            $statuses,
+        ));
+        self::assertNotNull($statuses[0]['last_command_id']);
+        self::assertNotNull($statuses[1]['last_command_id']);
+    }
+
+    /**
+     * Memastikan perubahan nama mesin memakai nilai field, bukan nama lengkap.
+     */
+    public function testDeviceNameChangeQueuesCommandWithDeviceName(): void
+    {
+        $this->insertDevice(1, 'active');
+        $this->insertDeviceUser(1, 1, '2001', 10);
+
+        $this->postWithCsrf('employees/10', $this->validForm([
+            'employee_no' => 'E010',
+            'pin'         => '2001',
+            'name'        => 'Andi Pratama',
+            'device_name' => 'Andi Mesin',
+        ]), $this->authSession('admin'))->assertRedirectTo('/employees');
+
+        $command = $this->db->table('device_commands')->get()->getRowArray();
+        self::assertIsArray($command);
+        self::assertStringContainsString("Name=Andi Mesin", (string) $command['command_text']);
+        self::assertStringNotContainsString('Name=Andi Pratama', (string) $command['command_text']);
+    }
+
+    /**
+     * Memastikan sinkronisasi otomatis dapat dimatikan lewat pengaturan.
+     */
+    public function testAutoNameSyncCanBeDisabled(): void
+    {
+        $this->db->table('settings')->insert([
+            'setting_key'   => 'employee_name_sync',
+            'setting_value' => '0',
+            'updated_at'    => self::NOW,
+        ]);
+        $this->insertDevice(1, 'active');
+        $this->insertDeviceUser(1, 1, '2001', 10);
+
+        $this->postWithCsrf('employees/10', $this->validForm([
+            'employee_no' => 'E010',
+            'pin'         => '2001',
+            'name'        => 'Andi Pratama Baru',
+        ]), $this->authSession('admin'))->assertRedirectTo('/employees');
+
+        self::assertSame(0, $this->db->table('device_commands')->countAllResults());
+    }
+
+    /**
+     * Memastikan nama lengkap yang berubah tidak dikirim bila nama mesin ditetapkan.
+     */
+    public function testFullNameChangeDoesNotOverrideExplicitDeviceName(): void
+    {
+        $this->db->table('employees')->where('id', 10)->update(['device_name' => 'Andi Mesin']);
+        $this->insertDevice(1, 'active');
+        $this->insertDeviceUser(1, 1, '2001', 10);
+
+        $this->postWithCsrf('employees/10', $this->validForm([
+            'employee_no' => 'E010',
+            'pin'         => '2001',
+            'name'        => 'Andi Pratama Baru',
+            'device_name' => 'Andi Mesin',
+        ]), $this->authSession('admin'))->assertRedirectTo('/employees');
+
+        self::assertSame(0, $this->db->table('device_commands')->countAllResults());
+    }
+
+    /**
      * Mengirim GET dengan sesi pengguna tertentu.
      *
      * @param string $path path tujuan
@@ -504,6 +646,48 @@ final class EmployeeControllerTest extends CIUnitTestCase
                 'must_change_password' => false,
             ],
         ];
+    }
+
+    /**
+     * Menyisipkan device uji.
+     *
+     * @param int    $id     ID device
+     * @param string $status status device
+     */
+    private function insertDevice(int $id, string $status): void
+    {
+        $this->db->table('devices')->insert([
+            'id'            => $id,
+            'serial_number' => 'TEST' . $id,
+            'name'          => 'Mesin ' . $id,
+            'timezone'      => 'Asia/Jakarta',
+            'status'        => $status,
+            'created_at'    => self::NOW,
+        ]);
+    }
+
+    /**
+     * Menyisipkan pengguna mesin yang sudah terhubung ke pegawai.
+     *
+     * @param int    $id         ID baris device_users
+     * @param int    $deviceId   ID device
+     * @param string $pin        PIN mesin
+     * @param int    $employeeId ID pegawai
+     */
+    private function insertDeviceUser(int $id, int $deviceId, string $pin, int $employeeId): void
+    {
+        $this->db->table('device_users')->insert([
+            'id'            => $id,
+            'device_id'     => $deviceId,
+            'pin'           => $pin,
+            'name'          => 'Nama lama',
+            'privilege'     => 0,
+            'employee_id'   => $employeeId,
+            'push_status'   => 'none',
+            'first_seen_at' => self::NOW,
+            'last_seen_at'  => self::NOW,
+            'created_at'    => self::NOW,
+        ]);
     }
 
     /**

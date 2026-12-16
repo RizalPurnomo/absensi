@@ -84,6 +84,13 @@ final class SettingCatalog
                 help: 'Aktif berarti mesin baru dengan serial valid didaftarkan otomatis berstatus pending.',
             ),
             new SettingDefinition(
+                key: 'employee_name_sync',
+                label: 'Sinkron nama pegawai ke mesin',
+                group: self::GROUP_DEVICE,
+                type: SettingInputType::Toggle,
+                help: 'Aktif berarti perubahan nama pegawai otomatis mengirim DATA UPDATE USERINFO ke device aktif yang memiliki PIN tersebut.',
+            ),
+            new SettingDefinition(
                 key: 'company_timezone',
                 label: 'Zona waktu perusahaan',
                 group: self::GROUP_DEVICE,

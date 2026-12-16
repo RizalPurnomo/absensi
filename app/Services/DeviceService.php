@@ -9,6 +9,7 @@ use App\Domain\Device\DevicePresence;
 use App\Domain\Device\DeviceStatus;
 use App\Repositories\DeviceRepository;
 use DateTimeImmutable;
+use InvalidArgumentException;
 
 /**
  * Use-case manajemen device: daftar, detail, aktivasi, dan antrian perintah.
@@ -37,6 +38,15 @@ final class DeviceService
 
     /** Perintah agar mesin mengirim ulang daftar penggunanya. */
     private const USER_PULL_COMMAND = 'DATA QUERY USERINFO';
+
+    /** Perintah agar mesin memperbarui nama pengguna. */
+    public const USER_UPDATE_COMMAND = 'DATA UPDATE USERINFO';
+
+    /** Format isi perintah update nama; TAB dipertahankan sampai ke mesin. */
+    private const USER_UPDATE_FORMAT = self::USER_UPDATE_COMMAND . " PIN=%s\tName=%s";
+
+    /** Batas panjang nama pada perintah update. */
+    private const USER_NAME_MAX_LENGTH = 150;
 
     /** Format tanggal masukan form yang diterima. */
     private const DATE_FORMAT = '!Y-m-d';
@@ -284,6 +294,38 @@ final class DeviceService
         }
 
         return $this->queueUserPullForActiveDevice($deviceId, $now);
+    }
+
+    /**
+     * Menyusun teks perintah update nama untuk satu PIN mesin.
+     *
+     * Nama dibersihkan dari karakter kendali baris dan TAB agar tidak
+     * menambah kolom atau baris pada respons `getrequest`.
+     *
+     * @param string $pin  PIN mesin yang akan diperbarui
+     * @param string $name nama yang akan ditampilkan di mesin
+     *
+     * @return string teks perintah siap diantrikan
+     *
+     * @throws InvalidArgumentException bila PIN kosong setelah dinetralkan
+     *
+     * Contoh: pin `1001`, nama `Budi` => `DATA UPDATE USERINFO PIN=1001\tName=Budi`.
+     */
+    public static function userUpdateCommand(string $pin, string $name): string
+    {
+        $safePin = preg_replace('/[^A-Za-z0-9_-]/', '', $pin) ?? '';
+
+        if ($safePin === '') {
+            throw new InvalidArgumentException('PIN mesin tidak valid untuk perintah update nama.');
+        }
+
+        $safeName = trim(str_replace(["\r", "\n", "\t"], ' ', $name));
+
+        return sprintf(
+            self::USER_UPDATE_FORMAT,
+            $safePin,
+            mb_substr($safeName, 0, self::USER_NAME_MAX_LENGTH),
+        );
     }
 
     /**

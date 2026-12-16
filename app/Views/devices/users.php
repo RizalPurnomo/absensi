@@ -1,5 +1,7 @@
 <?php
 
+use App\Domain\Device\DeviceUserPushStatus;
+
 /**
  * Halaman daftar pengguna yang dilaporkan mesin absensi (Pegawai Mesin).
  *
@@ -8,7 +10,7 @@
  * pegawai yang ada atau dibuatkan pegawai baru. Seluruh data dari database
  * di-escape; HTML form aksi dibuat di sini karena tepercaya.
  *
- * Aturan bisnis: docs/TASKS.md T-033 dan docs/UI_REPORTS.md §7.3.
+ * Aturan bisnis: docs/TASKS.md T-033/T-034 dan docs/UI_REPORTS.md §7.3.
  *
  * @var list<array<string, mixed>> $items     baris pengguna mesin dari service
  * @var int                        $total     jumlah baris yang cocok filter
@@ -76,6 +78,23 @@ $employeeLink = static fn (int $employeeId): string => '<a class="btn btn-sm btn
     . esc(site_url('employees/' . $employeeId . '/edit'), 'attr') . '">Lihat pegawai</a>';
 
 /**
+ * Membuat form pengiriman nama untuk satu baris yang sudah terhubung.
+ *
+ * @param int    $userId ID baris `device_users`
+ * @param string $pin    PIN mesin untuk label aksesibilitas
+ *
+ * @return string HTML tepercaya
+ */
+$pushNameForm = static function (int $userId, string $pin): string {
+    return '<form class="d-inline" action="'
+        . esc(site_url('devices/users/' . $userId . '/push-name'), 'attr') . '" method="post">'
+        . csrf_field()
+        . '<button class="btn btn-sm btn-outline-primary" type="submit" '
+        . 'aria-label="Kirim nama untuk PIN ' . esc($pin, 'attr') . '">Kirim nama</button>'
+        . '</form>';
+};
+
+/**
  * Menyusun aksi untuk baris pengguna mesin yang belum terhubung.
  *
  * Form "Hubungkan" hanya dirender bila ada pegawai, sedangkan tombol
@@ -127,6 +146,7 @@ $rows = array_map(
         $hasEmployees,
         $hasDepartments,
         $employeeLink,
+        $pushNameForm,
         $unmappedAction,
     ): array {
         $userId      = (int) ($user['id'] ?? 0);
@@ -146,8 +166,10 @@ $rows = array_map(
             : '-';
 
         $action = $isMapped
-            ? ['html' => $employeeLink($employeeId)]
+            ? ['html' => $employeeLink($employeeId) . ' ' . $pushNameForm($userId, $pin)]
             : $unmappedAction($userId, $pin, $employeeOptionsHtml, $hasEmployees, $hasDepartments);
+
+        $pushStatus = DeviceUserPushStatus::tryFrom((string) ($user['push_status'] ?? ''));
 
         return [
             $deviceLabel,
@@ -157,6 +179,7 @@ $rows = array_map(
                 ? '<span class="badge text-bg-success">Terhubung</span>'
                 : '<span class="badge text-bg-warning">Belum</span>'],
             $employeeCell,
+            $pushStatus?->label() ?? '-',
             format_date(is_string($user['last_seen_at'] ?? null) ? $user['last_seen_at'] : null, 'd-m-Y H:i'),
             $action,
         ];
@@ -171,6 +194,10 @@ $rows = array_map(
 <?= $this->section('page_actions') ?>
 <a class="btn btn-outline-secondary btn-sm" href="<?= site_url('devices') ?>">Kembali ke device</a>
 <a class="btn btn-outline-primary btn-sm" href="<?= site_url('devices/unmapped-pins') ?>">PIN belum terdaftar</a>
+<form class="d-inline" action="<?= site_url('devices/users/push-all') ?>" method="post">
+    <?= csrf_field() ?>
+    <button class="btn btn-outline-primary btn-sm" type="submit">Kirim semua nama</button>
+</form>
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
@@ -232,7 +259,7 @@ $rows = array_map(
     </div>
     <div class="card-body p-0">
         <?= view('components/table', [
-            'headers'      => ['Mesin', 'PIN', 'Nama di mesin', 'Status', 'Pegawai', 'Terakhir terlihat', 'Aksi'],
+            'headers'      => ['Mesin', 'PIN', 'Nama di mesin', 'Status', 'Pegawai', 'Sinkron', 'Terakhir terlihat', 'Aksi'],
             'rows'         => $rows,
             'emptyMessage' => 'Belum ada pengguna mesin yang cocok dengan filter.',
         ]) ?>

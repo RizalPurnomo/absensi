@@ -352,6 +352,8 @@ final class IclockControllerTest extends CIUnitTestCase
         $deviceId = $this->insertDevice(self::SERIAL, 'active', 1);
         $this->insertCommand($deviceId, 101, 'REBOOT', 'sent');
         $this->insertCommand($deviceId, 102, 'DATA QUERY ATTLOG', 'sent');
+        $this->insertDeviceUser(1, $deviceId, '1001', 1, 101);
+        $this->insertDeviceUser(2, $deviceId, '2002', 2, 102);
 
         $result = $this->push(
             'iclock/devicecmd?SN=' . self::SERIAL,
@@ -369,6 +371,26 @@ final class IclockControllerTest extends CIUnitTestCase
         $failed = $this->db->table('device_commands')->where('id', 102)->get()->getRowArray();
         self::assertSame('failed', $failed['status']);
         self::assertSame(1, (int) $failed['return_code']);
+
+        $users = $this->db->table('device_users')->orderBy('id', 'ASC')->get()->getResultArray();
+        self::assertSame(['done', 'failed'], array_map(
+            static fn (array $row): string => (string) $row['push_status'],
+            $users,
+        ));
+    }
+
+    /**
+     * Memastikan perintah dengan TAB dikirim apa adanya tanpa memecah baris respons.
+     */
+    public function testGetRequestPreservesTabInUserUpdateCommand(): void
+    {
+        $deviceId = $this->insertDevice(self::SERIAL, 'active', 1);
+        $this->insertCommand($deviceId, 101, "DATA UPDATE USERINFO PIN=1001\tName=Budi", 'pending');
+
+        $body = (string) $this->get('iclock/getrequest?SN=' . self::SERIAL)->response()->getBody();
+
+        self::assertSame("C:101:DATA UPDATE USERINFO PIN=1001\tName=Budi", $body);
+        self::assertStringNotContainsString("\n", $body);
     }
 
     /**
@@ -472,6 +494,32 @@ final class IclockControllerTest extends CIUnitTestCase
             'command_text' => $text,
             'status'       => $status,
             'created_at'   => self::NOW,
+        ]);
+    }
+
+    /**
+     * Menyisipkan pengguna mesin yang menunggu hasil perintah.
+     *
+     * @param int    $id          ID baris device_users
+     * @param int    $deviceId    ID device
+     * @param string $pin         PIN mesin
+     * @param int    $employeeId  ID pegawai
+     * @param int    $commandId   ID perintah terakhir
+     */
+    private function insertDeviceUser(int $id, int $deviceId, string $pin, int $employeeId, int $commandId): void
+    {
+        $this->db->table('device_users')->insert([
+            'id'              => $id,
+            'device_id'       => $deviceId,
+            'pin'             => $pin,
+            'name'            => 'Nama lama',
+            'privilege'       => 0,
+            'employee_id'     => $employeeId,
+            'last_command_id' => $commandId,
+            'push_status'     => 'queued',
+            'first_seen_at'   => self::NOW,
+            'last_seen_at'    => self::NOW,
+            'created_at'      => self::NOW,
         ]);
     }
 

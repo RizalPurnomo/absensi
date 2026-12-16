@@ -98,6 +98,11 @@ final class InitialSeeder extends Seeder
             'description'   => 'Daftarkan device ADMS baru otomatis sebagai pending (0/1)',
         ],
         [
+            'setting_key'   => 'employee_name_sync',
+            'setting_value' => '1',
+            'description'   => 'Kirim perubahan nama pegawai ke mesin aktif (0/1)',
+        ],
+        [
             'setting_key'   => 'company_timezone',
             'setting_value' => 'Asia/Jakarta',
             'description'   => 'Zona waktu perusahaan',

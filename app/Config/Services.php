@@ -46,6 +46,7 @@ use App\Services\DepartmentService;
 use App\Services\DeviceService;
 use App\Services\DeviceUserService;
 use App\Services\EmployeeExceptionService;
+use App\Services\EmployeeNameSyncService;
 use App\Services\EmployeeService;
 use App\Services\ExceptionTypeService;
 use App\Services\HolidayService;
@@ -363,6 +364,29 @@ class Services extends BaseService
         return new EmployeeService(
             new EmployeeRepository(db_connect()),
             self::auditService(),
+            self::employeeNameSyncService(),
+        );
+    }
+
+    /**
+     * Membuat layanan sinkronisasi nama pegawai ke mesin absensi.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return EmployeeNameSyncService layanan antrian DATA UPDATE USERINFO
+     */
+    public static function employeeNameSyncService(bool $getShared = true): EmployeeNameSyncService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('employeeNameSyncService');
+        }
+
+        $connection = db_connect();
+
+        return new EmployeeNameSyncService(
+            new DeviceRepository($connection),
+            new DeviceUserRepository($connection),
+            new SettingRepository($connection),
         );
     }
 

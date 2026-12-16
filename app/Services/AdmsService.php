@@ -8,6 +8,7 @@ use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsProtocol;
 use App\Libraries\Adms\AdmsResponseBuilder;
 use App\Libraries\Adms\AdmsResult;
+use App\Domain\Device\DeviceUserPushStatus;
 use App\Libraries\Adms\AttlogRecord;
 use App\Repositories\AdmsRepository;
 use DateTimeImmutable;
@@ -65,12 +66,6 @@ final class AdmsService
 
     /** Pola stamp yang aman disimpan pada `devices.last_attlog_stamp`. */
     private const STAMP_PATTERN = '/^[A-Za-z0-9_.:-]{1,30}$/';
-
-    /** Status perintah saat mesin melaporkan hasil sukses. */
-    private const COMMAND_DONE = 'done';
-
-    /** Status perintah saat mesin melaporkan hasil gagal. */
-    private const COMMAND_FAILED = 'failed';
 
     /**
      * @param AdmsRepository         $repository  akses data device, log, dan perintah
@@ -309,7 +304,9 @@ final class AdmsService
      * Memproses laporan hasil perintah `POST /iclock/devicecmd`.
      *
      * `Return=0` menandai perintah `done`; nilai lain menjadi `failed`. Hanya
-     * perintah milik device pengirim yang boleh diperbarui.
+     * perintah milik device pengirim yang boleh diperbarui. Status tersebut
+     * juga diteruskan ke `device_users.push_status` bila perintah terkait
+     * adalah update nama pegawai.
      *
      * @param string                 $serialNumber serial number mesin
      * @param string                 $body         body berisi baris ID/Return/CMD
@@ -343,13 +340,21 @@ final class AdmsService
         $this->repository->updateDeviceSeen($deviceId, $now);
 
         foreach ($this->parser->parseCommandResults($body) as $result) {
-            $this->repository->updateCommandResult(
+            $pushStatus = $result['returnCode'] === 0
+                ? DeviceUserPushStatus::Done
+                : DeviceUserPushStatus::Failed;
+
+            $updated = $this->repository->updateCommandResult(
                 $deviceId,
                 $result['id'],
                 $result['returnCode'],
-                $result['returnCode'] === 0 ? self::COMMAND_DONE : self::COMMAND_FAILED,
+                $pushStatus->value,
                 $now,
             );
+
+            if ($updated) {
+                $this->deviceUsers->markPushResult($deviceId, $result['id'], $pushStatus, $now);
+            }
         }
 
         return AdmsResult::ok();

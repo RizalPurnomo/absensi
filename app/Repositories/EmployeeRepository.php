@@ -93,7 +93,7 @@ final class EmployeeRepository
     {
         $row = $this->db->table('employees')
             ->select(
-                'id, employee_no, pin, nik, name, department_id, position, '
+                'id, employee_no, pin, nik, name, device_name, department_id, position, '
                 . 'join_date, resign_date, status, created_at, updated_at',
             )
             ->where('id', $id)

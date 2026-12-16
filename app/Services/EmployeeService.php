@@ -43,6 +43,9 @@ final class EmployeeService
     /** Batas panjang kolom `employees.name`. */
     private const MAX_NAME_LENGTH = 150;
 
+    /** Batas panjang kolom `employees.device_name`. */
+    private const MAX_DEVICE_NAME_LENGTH = 150;
+
     /** Batas panjang kolom `employees.position`. */
     private const MAX_POSITION_LENGTH = 100;
 
@@ -75,12 +78,14 @@ final class EmployeeService
     ];
 
     /**
-     * @param EmployeeRepository $repository akses data pegawai dan departemen
-     * @param AuditService       $audit      pencatat jejak audit perubahan
+     * @param EmployeeRepository      $repository akses data pegawai dan departemen
+     * @param AuditService            $audit      pencatat jejak audit perubahan
+     * @param EmployeeNameSyncService $nameSync   sinkronisasi nama ke mesin
      */
     public function __construct(
         private readonly EmployeeRepository $repository,
         private readonly AuditService $audit,
+        private readonly EmployeeNameSyncService $nameSync,
     ) {
     }
 
@@ -169,6 +174,10 @@ final class EmployeeService
     /**
      * Mengubah pegawai yang sudah ada tanpa mengubah status aktifnya.
      *
+     * Bila nama efektif yang dipakai mesin berubah, sinkronisasi otomatis
+     * dijalankan setelah data tersimpan. Nama efektif mengutamakan
+     * `device_name` bila field tersebut diisi.
+     *
      * @param int                  $id    ID pegawai
      * @param array<string, mixed> $input data form pegawai
      * @param DateTimeImmutable    $now   waktu penyimpanan
@@ -188,7 +197,24 @@ final class EmployeeService
             return EmployeeSaveResult::NotFound;
         }
 
-        return $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
+        $oldName = $this->effectiveName((string) ($existing['device_name'] ?? ''), (string) $existing['name']);
+        $result  = $this->persist($id, $input, $now, $actor ?? AuditActor::system(), $existing);
+
+        if ($result !== EmployeeSaveResult::Saved) {
+            return $result;
+        }
+
+        $newName = $this->effectiveName((string) ($input['device_name'] ?? ''), (string) ($input['name'] ?? ''));
+
+        $this->nameSync->syncOnNameChange(
+            $id,
+            $oldName,
+            $newName,
+            trim((string) ($input['pin'] ?? (string) $existing['pin'])),
+            $now,
+        );
+
+        return $result;
     }
 
     /**
@@ -316,12 +342,13 @@ final class EmployeeService
         $pin          = trim((string) ($input['pin'] ?? ''));
         $nik          = $this->nullableString($input['nik'] ?? null);
         $name         = trim((string) ($input['name'] ?? ''));
+        $deviceName   = $this->nullableString($input['device_name'] ?? null);
         $departmentId = (int) ($input['department_id'] ?? 0);
         $position     = $this->nullableString($input['position'] ?? null);
         $joinDate     = $this->parseOptionalDate($input['join_date'] ?? null);
         $resignDate   = $this->parseOptionalDate($input['resign_date'] ?? null);
 
-        if (! $this->isInputShapeValid($employeeNo, $pin, $nik, $name, $position, $departmentId)) {
+        if (! $this->isInputShapeValid($employeeNo, $pin, $nik, $name, $deviceName, $position, $departmentId)) {
             return EmployeeSaveResult::InvalidData;
         }
 
@@ -346,6 +373,7 @@ final class EmployeeService
             'pin'           => $pin,
             'nik'           => $nik,
             'name'          => $name,
+            'device_name'   => $deviceName,
             'department_id' => $departmentId,
             'position'      => $position,
             'join_date'     => $joinDate,
@@ -383,6 +411,7 @@ final class EmployeeService
      * @param string      $pin          PIN mesin
      * @param string|null $nik          NIK opsional
      * @param string      $name         nama pegawai
+     * @param string|null $deviceName   nama alternatif untuk mesin
      * @param string|null $position     jabatan opsional
      * @param int         $departmentId ID departemen
      *
@@ -393,6 +422,7 @@ final class EmployeeService
         string $pin,
         ?string $nik,
         string $name,
+        ?string $deviceName,
         ?string $position,
         int $departmentId,
     ): bool {
@@ -403,6 +433,7 @@ final class EmployeeService
             && mb_strlen($employeeNo) <= self::MAX_EMPLOYEE_NO_LENGTH
             && mb_strlen($pin) <= self::MAX_PIN_LENGTH
             && mb_strlen($name) <= self::MAX_NAME_LENGTH
+            && ($deviceName === null || mb_strlen($deviceName) <= self::MAX_DEVICE_NAME_LENGTH)
             && ($nik === null || mb_strlen($nik) <= self::MAX_NIK_LENGTH)
             && ($position === null || mb_strlen($position) <= self::MAX_POSITION_LENGTH)
             && preg_match(self::PIN_PATTERN, $pin) === 1;
@@ -752,5 +783,20 @@ final class EmployeeService
         $text = trim((string) $value);
 
         return $text === '' ? null : $text;
+    }
+
+    /**
+     * Menentukan nama yang dipakai mesin dari field nama pegawai.
+     *
+     * @param string $deviceName nama alternatif untuk mesin, boleh kosong
+     * @param string $name       nama lengkap pegawai
+     *
+     * @return string nama efektif yang disimpan/dikirim ke mesin
+     */
+    private function effectiveName(string $deviceName, string $name): string
+    {
+        $trimmedDeviceName = trim($deviceName);
+
+        return $trimmedDeviceName === '' ? trim($name) : $trimmedDeviceName;
     }
 }
