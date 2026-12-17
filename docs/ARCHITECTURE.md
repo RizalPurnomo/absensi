@@ -15,7 +15,7 @@ Mesin Absen ──HTTP (ADMS)──► IclockController ──► AdmsService �
                                                        Summary Report ◄──┘
 ```
 
-Prinsip: endpoint ADMS hanya menyimpan data dan membalas cepat; semua perhitungan berjalan asinkron lewat antrian berbasis database (tanpa Redis).
+Prinsip: endpoint ADMS hanya menyimpan data dan membalas cepat; semua perhitungan berjalan asinkron lewat antrian berbasis database (tanpa Redis). Sinkronisasi pegawai bersifat dua arah: mesin mengirim `USERINFO` yang disimpan sebagai `device_users` (T-031), aplikasi mengirim balik nama lewat antrian `device_commands` `DATA UPDATE USERINFO` yang diambil mesin pada `getrequest` (T-034). Kedua arah tidak pernah menimpa `employees.pin`; pemetaan memakai PIN sebagai kunci.
 
 ### 3.2 Layer dan aturan dependensi
 
@@ -44,11 +44,12 @@ absensi/
 │   │   ├── Process/              # Schedule, Calculate
 │   │   └── Report/               # RawData, Attendance, Summary
 │   ├── Domain/Attendance/        # Enum, value object, PunchResolver, AttendanceCalculator
+│   ├── Domain/Device/            # DeviceStatus, DeviceUserPushStatus, DeviceUserCreateResult
 │   ├── Filters/                  # AuthFilter, RoleFilter, AdmsDeviceFilter
 │   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder, DeviceUserParser
 │   ├── Models/
 │   ├── Repositories/
-│   ├── Services/                 # AdmsService, DeviceUserService, ScheduleService, CalculationService, ReportService
+│   ├── Services/                 # AdmsService, DeviceUserService, EmployeeNameSyncService, ScheduleService, CalculationService, ReportService
 │   ├── Views/
 │   └── Database/{Migrations,Seeds}
 ├── tests/{unit,feature,_support/adms}
@@ -59,15 +60,19 @@ absensi/
 
 **Antrian kalkulasi.** Tabel `calculation_queue` berisi pasangan unik (`employee_id`, `work_date`). Siapa pun yang mengubah data yang memengaruhi hasil (log baru, jadwal, libur, exception, shift) cukup memanggil `CalculationService::enqueue()`, yang melakukan upsert sehingga pasangan yang sama tidak menumpuk. Worker `php spark attendance:calculate` mengambil satu batch (mis. 200 pasangan), menghitung, menulis `attendance_daily`, lalu menghapus pasangan dari antrian. Worker harus idempoten dan aman dijalankan bersamaan (gunakan `SELECT ... FOR UPDATE SKIP LOCKED` pada MySQL 8 saat mengambil batch).
 
+**Antrian perintah mesin.** `DeviceService::insertCommand()` menyimpan teks perintah ke `device_commands`; `IclockController::getRequest()` mengambil yang tertua, menandai `sent`, dan membalas `C:<id>:<perintah>`. Balasan `devicecmd` mengubah status menjadi `done`/`failed`. Untuk update nama, `EmployeeNameSyncService` memilih baris `device_users` pada device aktif dengan PIN yang sama, memakai `employees.device_name` bila diisi jika tidak `employees.name`, lalu menulis `last_command_id` dan `push_status='queued'`. `AdmsService` meneruskan ack ke `DeviceUserService::markPushResult()` sehingga status per baris mengikuti hasil perintah. Teks perintah terpusat di `DeviceService::userUpdateCommand()`; `AdmsResponseBuilder` hanya membuang CR/LF agar TAB format tetap sampai ke mesin. Pemicu otomatis dibaca dari `settings.employee_name_sync` lewat `SettingRepository`, sedangkan aksi manual memanggil service yang sama dari `DeviceUserController`.
+
 **Cron (Ubuntu).** Jalankan sebagai user web server:
 
 ```text
 * * * * *  cd /var/www/absensi && php spark attendance:calculate >> writable/logs/cron.log 2>&1
 10 0 * * * cd /var/www/absensi && php spark attendance:nightly  >> writable/logs/cron.log 2>&1
+15 2 * * * cd /var/www/absensi && php spark device:pull-users    >> writable/logs/cron.log 2>&1
 30 3 * * 0 cd /var/www/absensi && php spark adms:prune          >> writable/logs/cron.log 2>&1
 ```
 
 - `attendance:nightly`: meng-enqueue seluruh pegawai aktif untuk H-1 dan hari ini (menangkap ALPHA dan log yang terlambat sinkron).
+- `device:pull-users`: mengantrikan `DATA QUERY USERINFO` ke device aktif; perintah serupa yang masih `pending`/`sent` dilewati agar tidak menumpuk.
 - `adms:prune`: menghapus `adms_request_logs` yang lebih tua dari `adms.requestLogRetentionDays` (bawaan 14 hari; nilai 0 mematikan pembersihan). Batas retensi dibaca dari `Config\Adms` agar operator dapat menyesuaikannya lewat `.env`.
 
 **Apache.** `DocumentRoot` mengarah ke `.../absensi/public`; folder `app`, `writable`, `.env`, dan `vendor` tidak boleh terjangkau dari web. Aktifkan HTTPS untuk aplikasi web. Endpoint ADMS umumnya HTTP polos dari mesin: batasi akses `/iclock/*` ke IP mesin (firewall atau `Require ip`) atau lewat VPN.

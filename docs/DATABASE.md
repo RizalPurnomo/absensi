@@ -18,7 +18,7 @@ CREATE TABLE employees (
   pin VARCHAR(20) NOT NULL,                    -- ID pegawai di mesin absensi
   nik VARCHAR(20) NULL,
   name VARCHAR(150) NOT NULL,
-  device_name VARCHAR(150) NULL,               -- nama alternatif yang dikirim ke mesin (T-031)
+  device_name VARCHAR(150) NULL,               -- nama alternatif yang dikirim ke mesin (T-031/T-034)
   department_id INT UNSIGNED NOT NULL,
   position VARCHAR(100) NULL,
   join_date DATE NULL,
@@ -309,9 +309,11 @@ ALTER TABLE departments
 | Tabel             | Isi                                                                                                                                                                                                                           |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `exception_types` | `SAKIT` (counts_as_present 0, paid 1, lampiran wajib), `IZIN` (0, unpaid 0), `CUTI` (0, paid 1), `DINAS` (Dinas Luar: counts_as_present 1, paid 1)                                                                            |
-| `settings`        | `late_mode=from_start`, `single_punch_as_absent=0`, `alpha_grace_minutes=120`, `punch_dedupe_minutes=5`, `offday_overtime_min_min=30`, `offday_overtime_step_min=30`, `adms_auto_register=1`, `company_timezone=Asia/Jakarta` |
+| `settings`        | `late_mode=from_start`, `single_punch_as_absent=0`, `alpha_grace_minutes=120`, `punch_dedupe_minutes=5`, `offday_overtime_min_min=30`, `offday_overtime_step_min=30`, `adms_auto_register=1`, `employee_name_sync=1`, `company_timezone=Asia/Jakarta` |
 | `users`           | Satu akun `admin`; username dan password awal dari `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD`), wajib diganti saat login pertama                                                                                              |
 
 **Aturan integritas:** `raw_logs` tidak pernah di-UPDATE kecuali kolom `employee_id` dan `processed_at`, dan tidak pernah di-DELETE. Pegawai, shift, dan jenis exception yang sudah dipakai hanya boleh dinonaktifkan.
+
+**Sinkronisasi nama pegawai (T-034):** `employees.device_name` bila terisi menggantikan `employees.name` sebagai nama yang dikirim ke mesin. Setiap antrian `DATA UPDATE USERINFO` menulis `device_users.last_command_id` dan `push_status='queued'`; ack `devicecmd` dengan `Return=0` mengubahnya menjadi `done`, selain itu `failed`. Baris pada device `pending`/`disabled` dan baris tanpa `employee_id` tidak pernah diantrikan. `settings.employee_name_sync = 0` mematikan pemicu otomatis saat nama pegawai berubah, tetapi aksi manual tetap tersedia.
 
 ---

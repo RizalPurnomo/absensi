@@ -232,6 +232,26 @@ php spark device:pull-users
 php spark adms:prune
 ```
 
+### Sinkronisasi nama pegawai
+
+Pengaturan `employee_name_sync` (bawaan `1`, tersedia di **Pengaturan → Device**)
+mengontrol pemicu otomatis `DATA UPDATE USERINFO` saat nama pegawai berubah.
+Bila firmware mesin belum mendukung perintah ini, matikan toggle tersebut;
+pegawai tetap dapat dikirim manual per baris atau seluruhnya dari halaman
+**Pegawai Mesin**. Hanya device berstatus `active` yang menerima perintah.
+
+Operasional harian:
+
+1. Pastikan `device:pull-users` berjalan agar `device_users` tetap segar.
+2. Isi **Nama di mesin** pada form pegawai bila nama printable di mesin harus
+   berbeda dari nama lengkap (mis. nama panggilan). Kosongkan untuk memakai
+   nama lengkap.
+3. Setelah perubahan, cek kolom **Sinkron** di `/devices/users`: `Terkirim`
+   berhasil diantrikan, `Berhasil`/`Gagal` berasal dari ack `devicecmd`.
+4. Teks perintah terpusat di `DeviceService::userUpdateCommand()`. Bila firmware
+   memakai format lain, ubah konstanta/konverter di satu tempat tersebut lalu
+   jalankan ulang `composer test`.
+
 ### Rotasi log
 
 `/etc/logrotate.d/absensi`:

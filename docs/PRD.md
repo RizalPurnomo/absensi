@@ -30,7 +30,7 @@ Prioritas: **M** = Must, **S** = Should, **C** = Could.
 - FR-DEV-1 (M): Mesin baru yang melakukan handshake terdaftar otomatis berstatus `pending`; admin mengaktifkannya. Data dari mesin `pending` disimpan tetapi belum dikalkulasi.
 - FR-DEV-2 (M): Log ATTLOG disimpan idempoten (kunci unik device + PIN + waktu).
 - FR-DEV-3 (M): `last_seen_at` diperbarui di setiap request; status Online bila ≤ 5 menit terakhir.
-- FR-DEV-4 (S): Antrian perintah ke mesin (reboot, tarik ulang log rentang tanggal, sinkron user).
+- FR-DEV-4 (S): Antrian perintah ke mesin (reboot, tarik ulang log rentang tanggal, sinkron user). Sinkron user bersifat dua arah: mesin mengirim daftar pengguna (`USERINFO`) yang tersimpan sebagai `device_users`, aplikasi mengirim balik nama lewat `DATA UPDATE USERINFO PIN=<pin>\tName=<nama>`. Nama yang dikirim adalah `employees.device_name` bila diisi, jika tidak `employees.name`; satu perintah dibuat per device aktif yang memiliki PIN tersebut. Pemicu otomatis diatur lewat `settings.employee_name_sync` (bawaan aktif) dan tersedia pula aksi manual per baris/semua pengguna. Hasil ack `devicecmd` tercatat di `device_users.push_status`.
 - FR-DEV-5 (M): Payload request mentah dicatat untuk debugging, otomatis dihapus setelah 14 hari.
 - FR-DEV-6 (C): Parsing OPERLOG untuk mendeteksi PIN baru di mesin.
 
