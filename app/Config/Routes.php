@@ -205,6 +205,19 @@ $routes->group('settings', ['filter' => ['auth', 'role:admin']], static function
     $routes->post('/', 'SettingsController::update');
 });
 
+/**
+ * Manajemen akun pengguna hanya untuk admin (UI_REPORTS §7.1).
+ */
+$routes->group('users', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
+    $routes->get('/', 'UserController::index');
+    $routes->get('new', 'UserController::new');
+    $routes->post('/', 'UserController::create');
+    $routes->get('(:num)/edit', 'UserController::edit/$1');
+    $routes->post('(:num)', 'UserController::update/$1');
+    $routes->post('(:num)/deactivate', 'UserController::deactivate/$1');
+    $routes->post('(:num)/activate', 'UserController::activate/$1');
+});
+
 $routes->group('devices', ['filter' => ['auth', 'role:admin']], static function (RouteCollection $routes): void {
     $routes->get('/', 'DeviceController::index');
     $routes->get('unmapped-pins', 'PinMappingController::index');

@@ -49,7 +49,7 @@ absensi/
 │   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder, DeviceUserParser
 │   ├── Models/
 │   ├── Repositories/
-│   ├── Services/                 # AdmsService, DeviceUserService, EmployeeNameSyncService, ScheduleService, CalculationService, ReportService
+│   ├── Services/                 # AdmsService, DeviceUserService, EmployeeNameSyncService, UserService, ScheduleService, CalculationService, ReportService
 │   ├── Views/
 │   └── Database/{Migrations,Seeds}
 ├── tests/{unit,feature,_support/adms}

@@ -59,4 +59,8 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 - [x] **T-034 Kirim nama lengkap ke mesin.** Acuan: ADMS §5.3, PRD FR-DEV-4. Tambah field "Nama di mesin" pada form pegawai, perintah `DATA UPDATE USERINFO`, perbaikan `AdmsResponseBuilder` agar mempertahankan TAB (hanya membuang CR/LF), trigger otomatis saat nama berubah (dapat dimatikan lewat Settings), aksi kirim per baris/semua, serta pembaruan status dari `devicecmd`. _Acceptance:_ perubahan nama menghasilkan tepat satu perintah per device `active` yang memiliki PIN tersebut; ack `Return=0` menandai `done`, selain itu `failed`; teks perintah tidak dapat memecah baris respons.
 - [x] **T-035 Dokumentasi dan verifikasi sinkronisasi pegawai.** Acuan: seluruh dokumen. Perbarui `ADMS_PROTOCOL.md`, `DATABASE.md`, `UI_REPORTS.md`, `ARCHITECTURE.md`, `DEPLOY.md`, `PRD.md`, dan `DECISIONS.md`; tambahkan pengaturan sinkronisasi ke `SettingCatalog`. _Acceptance:_ `composer test`, `composer analyse`, dan `composer fix` bersih; migrasi naik-turun sukses; tidak ada rahasia atau data nyata di repo.
 
+### Fase 8 — Manajemen akun
+
+- [x] **T-036 Halaman Pengguna.** Acuan: PRD §2.3, UI_REPORTS §7.1–§7.2. Route `/users` sudah tercantum di menu tetapi belum punya controller; tambahkan `UserController`, `UserService`, `UserRepository`, form tambah/ubah, daftar pencarian/paginasi, serta aksi aktifkan/nonaktifkan untuk admin. _Acceptance:_ `/users` tidak lagi 404 untuk admin; tamu dialihkan ke login dan role non-admin mendapat 403; password disimpan dengan `password_hash()` dan tidak masuk audit; tes hijau serta `composer test`, `composer analyse`, dan `composer fix` bersih.
+
 ---

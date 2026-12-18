@@ -33,6 +33,7 @@ use App\Repositories\ScheduleRepository;
 use App\Repositories\SettingRepository;
 use App\Repositories\ShiftRepository;
 use App\Repositories\SummaryReportRepository;
+use App\Repositories\UserRepository;
 use App\Services\AdmsService;
 use App\Services\AdmsMaintenanceService;
 use App\Services\AttendanceReportService;
@@ -61,6 +62,7 @@ use App\Services\ScheduleService;
 use App\Services\SettingsService;
 use App\Services\ShiftService;
 use App\Services\SummaryReportService;
+use App\Services\UserService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -344,6 +346,28 @@ class Services extends BaseService
 
         return new DepartmentService(
             new DepartmentRepository(db_connect()),
+            self::auditService(),
+        );
+    }
+
+    /**
+     * Membuat layanan manajemen akun pengguna.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return UserService layanan daftar, simpan, dan status akun
+     */
+    public static function userService(bool $getShared = true): UserService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('userService');
+        }
+
+        $connection = db_connect();
+
+        return new UserService(
+            new UserRepository($connection),
+            new DepartmentRepository($connection),
             self::auditService(),
         );
     }
