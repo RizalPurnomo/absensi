@@ -46,23 +46,36 @@ final class DeviceUserService
     }
 
     /**
-     * Mengurai dan menyimpan satu body USERINFO dari sebuah device.
+     * Memeriksa apakah body `table=OPERLOG` berisi baris pengguna `USER ...`.
+     *
+     * @param string $body body request mentah dari mesin
+     *
+     * @return bool true bila ada entri pengguna untuk disimpan ke `device_users`
+     */
+    public function hasOperlogUsers(string $body): bool
+    {
+        return $this->parser->hasOperlogUsers($body);
+    }
+
+    /**
+     * Mengurai dan menyimpan satu body USERINFO atau baris `USER` dari OPERLOG.
      *
      * PIN yang cocok dengan `employees.pin` langsung ditautkan; PIN lain tetap
      * disimpan tanpa `employee_id` agar dapat dipetakan admin pada task
      * berikutnya.
      *
-     * @param int               $deviceId ID device pengirim
-     * @param string            $body     body request USERINFO
-     * @param DateTimeImmutable $now      waktu penerimaan
+     * @param int               $deviceId    ID device pengirim
+     * @param string            $body        body request USERINFO atau OPERLOG
+     * @param DateTimeImmutable $now         waktu penerimaan
+     * @param bool              $fromOperlog true bila body berasal dari `table=OPERLOG`
      *
      * @return array{received: int, rejected: int, inserted: int, updated: int} ringkasan hasil
      *
      * Contoh: body berisi 3 baris valid dan 1 baris rusak => received 3, rejected 1.
      */
-    public function ingest(int $deviceId, string $body, DateTimeImmutable $now): array
+    public function ingest(int $deviceId, string $body, DateTimeImmutable $now, bool $fromOperlog = false): array
     {
-        $parsed      = $this->parser->parse($body);
+        $parsed      = $fromOperlog ? $this->parser->parseOperlog($body) : $this->parser->parse($body);
         $employeeIds = $this->adms->findEmployeeIdsByPins($this->uniquePins($parsed->records));
         $stored      = $this->repository->storeUsers($deviceId, $parsed->records, $employeeIds, $now);
 

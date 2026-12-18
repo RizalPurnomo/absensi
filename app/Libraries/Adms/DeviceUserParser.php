@@ -56,10 +56,65 @@ final class DeviceUserParser
      */
     public function parse(string $body): DeviceUserParseResult
     {
+        return $this->parseLines($this->splitLines($body));
+    }
+
+    /**
+     * Memeriksa apakah payload `table=OPERLOG` memuat baris pengguna `USER ...`.
+     *
+     * Beberapa firmware ZKTeco membalas `DATA QUERY USERINFO` melalui
+     * `table=OPERLOG` dengan baris berawalan `USER PIN=...`.
+     *
+     * @param string $body isi request mentah dari mesin
+     *
+     * @return bool true bila minimal ada satu baris pengguna berawalan `USER`
+     */
+    public function hasOperlogUsers(string $body): bool
+    {
+        foreach ($this->splitLines($body) as $line) {
+            if ($this->isOperlogUserLine($line)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Mengurai baris `USER ...` di dalam body `table=OPERLOG`.
+     *
+     * Baris OPERLOG lain seperti `FP PIN=...`, `USERPIC PIN=...`, dan `OPLOG`
+     * dilewati tanpa dianggap baris rusak agar tidak mengotori log penolakan.
+     *
+     * @param string $body isi request `table=OPERLOG` dari mesin
+     *
+     * @return DeviceUserParseResult record valid beserta baris `USER` yang ditolak
+     *
+     * Contoh: "USER PIN=1001\tName=Budi\tPri=0" => PIN 1001, nama Budi.
+     */
+    public function parseOperlog(string $body): DeviceUserParseResult
+    {
+        $userLines = array_values(array_filter(
+            $this->splitLines($body),
+            fn (string $line): bool => $this->isOperlogUserLine($line),
+        ));
+
+        return $this->parseLines($userLines);
+    }
+
+    /**
+     * Mengurai daftar baris yang sudah dibersihkan menjadi hasil parsing.
+     *
+     * @param list<string> $lines baris pengguna mesin yang siap diproses
+     *
+     * @return DeviceUserParseResult record valid beserta baris yang ditolak
+     */
+    private function parseLines(array $lines): DeviceUserParseResult
+    {
         $records  = [];
         $rejected = [];
 
-        foreach ($this->splitLines($body) as $line) {
+        foreach ($lines as $line) {
             $record = $this->parseLine($line);
 
             if (! $record instanceof DeviceUserRecord) {
@@ -105,11 +160,59 @@ final class DeviceUserParser
      */
     private function parseLine(string $line): ?DeviceUserRecord
     {
-        if ($this->isKeyValueLine($line)) {
-            return $this->parseKeyValueLine($line);
+        $normalized = $this->stripOperlogUserPrefix($line);
+
+        if ($this->isKeyValueLine($normalized)) {
+            return $this->parseKeyValueLine($normalized);
         }
 
-        return $this->parsePositionalLine($line);
+        return $this->parsePositionalLine($normalized);
+    }
+
+    /**
+     * Memeriksa apakah baris merupakan entri pengguna pada payload OPERLOG.
+     *
+     * @param string $line satu baris yang sudah dipangkas
+     *
+     * @return bool true bila baris diawali `USER` lalu pasangan key=value yang dikenal
+     */
+    private function isOperlogUserLine(string $line): bool
+    {
+        return preg_match($this->operlogUserPrefixPattern(), $line) === 1;
+    }
+
+    /**
+     * Membuang awalan `USER ` di depan pasangan key=value bila ada.
+     *
+     * @param string $line satu baris yang sudah dipangkas
+     *
+     * @return string baris tanpa awalan `USER `
+     */
+    private function stripOperlogUserPrefix(string $line): string
+    {
+        $stripped = preg_replace($this->operlogUserPrefixPattern(), '', $line, 1);
+
+        return is_string($stripped) ? $stripped : $line;
+    }
+
+    /**
+     * Membentuk pola awalan `USER ` yang diikuti kunci user yang dikenal.
+     *
+     * @return string pola regex PCRE
+     */
+    private function operlogUserPrefixPattern(): string
+    {
+        return '/^USER[\t ]+(?=(?:' . $this->knownKeysPattern() . ')\s*=)/i';
+    }
+
+    /**
+     * Menggabungkan daftar kunci yang dikenal menjadi pola alternasi regex.
+     *
+     * @return string pola regex PCRE tanpa pembatas
+     */
+    private function knownKeysPattern(): string
+    {
+        return implode('|', array_map(static fn (string $key): string => preg_quote($key, '/'), self::KNOWN_KEYS));
     }
 
     /**
@@ -124,9 +227,7 @@ final class DeviceUserParser
      */
     private function isKeyValueLine(string $line): bool
     {
-        $keys = implode('|', array_map(static fn (string $key): string => preg_quote($key, '/'), self::KNOWN_KEYS));
-
-        return preg_match('/(?:^|[\t&;])\s*(?:' . $keys . ')\s*=/i', $line) === 1;
+        return preg_match('/(?:^|[\t&;])\s*(?:' . $this->knownKeysPattern() . ')\s*=/i', $line) === 1;
     }
 
     /**

@@ -70,10 +70,10 @@ Body: satu atau lebih baris `ID=<id>&Return=<kode>&CMD=<nama>`. `Return=0` → s
 
 ### 5.5.1 Data pengguna mesin (`table=USERINFO`)
 
-Mesin dapat mengirim daftar penggunanya (`POST /iclock/cdata?SN=<serial>&table=USERINFO`) sebagai respons perintah `DATA QUERY USERINFO`. Parser `DeviceUserParser` menerima dua bentuk baris:
+Mesin dapat mengirim daftar penggunanya (`POST /iclock/cdata?SN=<serial>&table=USERINFO`, atau `table=OPERLOG` berisi baris `USER PIN=...` pada beberapa firmware ZKTeco) sebagai respons perintah `DATA QUERY USERINFO`. Parser `DeviceUserParser` menerima dua bentuk baris:
 
 - **Posisional TAB**: `PIN`, `Name`, `Pri`, `Passwd`, `Card`, `Grp`, `TZ`. Hanya kolom 1–3 yang dibaca.
-- **Pasangan `key=value`**: `PIN=1001`, `Name=Budi`, `Pri=0`, `Passwd=...`, `Card=...`; pemisah TAB (cadangan `&`).
+- **Pasangan `key=value`**: `PIN=1001`, `Name=Budi`, `Pri=0`, `Passwd=...`, `Card=...` (termasuk awalan `USER ` pada `OPERLOG`); pemisah TAB (cadangan `&`). Baris `OPERLOG` non-user (`FP PIN=...`, `USERPIC PIN=...`, `OPLOG ...`) dilewati.
 
 Aturan:
 
