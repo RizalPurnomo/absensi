@@ -86,6 +86,57 @@ body {
     margin-left: 0.1rem;
 }
 
+.app-multiselect {
+    position: relative;
+}
+
+.app-multiselect-trigger {
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 2rem;
+}
+
+.app-multiselect-menu {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    left: 0;
+    right: 0;
+    min-width: 17rem;
+    z-index: 1050;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    box-shadow: var(--bs-box-shadow);
+    padding: 0.5rem;
+}
+
+.app-multiselect-list {
+    max-height: 15rem;
+    overflow-y: auto;
+}
+
+.app-multiselect-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.35rem 0.45rem;
+    border-radius: var(--bs-border-radius-sm);
+    cursor: pointer;
+    margin-bottom: 0;
+    font-size: 0.875rem;
+}
+
+.app-multiselect-item:hover {
+    background-color: var(--bs-tertiary-bg);
+}
+
+.app-multiselect-item .form-check-input {
+    margin-top: 0.2rem;
+    flex-shrink: 0;
+}
+
 @media (min-width: 768px) {
     .app-sidebar {
         position: sticky;

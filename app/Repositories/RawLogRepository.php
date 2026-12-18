@@ -18,10 +18,10 @@ use CodeIgniter\Database\BaseConnection;
  */
 final class RawLogRepository
 {
-    /** Kolom laporan beserta data mesin dan pegawai hasil join. */
+    /** Kolom laporan beserta data mesin, pegawai, dan nama tarikan mesin. */
     private const REPORT_COLUMNS = 'r.id, r.device_id, r.pin, r.punch_time, r.verify_type, '
         . 'r.received_at, d.name AS device_name, d.serial_number, d.status AS device_status, '
-        . 'e.employee_no, e.name AS employee_name';
+        . 'e.employee_no, e.name AS employee_name, du.name AS device_user_name';
 
     /**
      * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
@@ -31,51 +31,55 @@ final class RawLogRepository
     }
 
     /**
-     * Menghitung jumlah tap pada satu tanggal sesuai filter.
+     * Menghitung jumlah tap pada satu rentang tanggal sesuai filter.
      *
-     * @param string   $date     tanggal tap `Y-m-d`
-     * @param int|null $deviceId ID mesin, atau null untuk semua mesin
-     * @param string   $pin      PIN mesin yang dicari, atau string kosong untuk semua
+     * @param string       $startDate tanggal awal `Y-m-d`
+     * @param string       $endDate   tanggal akhir `Y-m-d`
+     * @param int|null     $deviceId  ID mesin, atau null untuk semua mesin
+     * @param list<string> $pins      daftar PIN yang dipilih, atau kosong untuk semua
      *
      * @return int jumlah baris yang cocok
      */
-    public function countForDate(string $date, ?int $deviceId, string $pin): int
+    public function countForRange(string $startDate, string $endDate, ?int $deviceId, array $pins): int
     {
         $builder = $this->db->table('raw_logs r');
 
-        $this->applyFilters($builder, $date, $deviceId, $pin);
+        $this->applyFilters($builder, $startDate, $endDate, $deviceId, $pins);
 
         return $builder->countAllResults();
     }
 
     /**
-     * Mengambil satu halaman tap pada satu tanggal.
+     * Mengambil satu halaman tap pada satu rentang tanggal.
      *
      * Join ke `devices` selalu ada karena kolom `device_id` wajib; join ke
-     * `employees` bersifat kiri agar tap dengan PIN belum terpetakan tetap
-     * tampil dengan nama kosong.
+     * `employees` dan `device_users` bersifat kiri agar tap tanpa pemetaan
+     * tetap tampil dan dapat memakai nama hasil tarikan mesin.
      *
-     * @param string   $date     tanggal tap `Y-m-d`
-     * @param int|null $deviceId ID mesin, atau null untuk semua mesin
-     * @param string   $pin      PIN mesin yang dicari, atau string kosong untuk semua
-     * @param int      $limit    jumlah baris maksimum
-     * @param int      $offset   jumlah baris yang dilewati
+     * @param string       $startDate tanggal awal `Y-m-d`
+     * @param string       $endDate   tanggal akhir `Y-m-d`
+     * @param int|null     $deviceId  ID mesin, atau null untuk semua mesin
+     * @param list<string> $pins      daftar PIN yang dipilih, atau kosong untuk semua
+     * @param int          $limit     jumlah baris maksimum
+     * @param int          $offset    jumlah baris yang dilewati
      *
      * @return list<array<string, mixed>> baris laporan terurut waktu tap menurun
      */
-    public function findForDate(
-        string $date,
+    public function findForRange(
+        string $startDate,
+        string $endDate,
         ?int $deviceId,
-        string $pin,
+        array $pins,
         int $limit,
         int $offset,
     ): array {
         $builder = $this->db->table('raw_logs r')
             ->select(self::REPORT_COLUMNS)
             ->join('devices d', 'd.id = r.device_id')
-            ->join('employees e', 'e.id = r.employee_id', 'left');
+            ->join('employees e', 'e.id = r.employee_id', 'left')
+            ->join('device_users du', 'du.device_id = r.device_id AND du.pin = r.pin', 'left');
 
-        $this->applyFilters($builder, $date, $deviceId, $pin);
+        $this->applyFilters($builder, $startDate, $endDate, $deviceId, $pins);
 
         $rows = $builder
             ->orderBy('r.punch_time', 'DESC')
@@ -88,30 +92,32 @@ final class RawLogRepository
     }
 
     /**
-     * Mengalirkan seluruh tap pada satu tanggal sesuai filter, per potongan.
+     * Mengalirkan seluruh tap pada satu rentang tanggal sesuai filter, per potongan.
      *
      * Dipakai export CSV agar hanya satu potongan baris berada di memori pada
      * satu waktu. Pengurutan dan filter sama dengan halaman laporan sehingga
      * isi CSV konsisten dengan tampilan.
      *
-     * @param string   $date      tanggal tap `Y-m-d`
-     * @param int|null $deviceId  ID mesin, atau null untuk semua mesin
-     * @param string   $pin       PIN mesin yang dicari, atau string kosong untuk semua
-     * @param int      $batchSize jumlah baris per potongan (minimal 1)
+     * @param string       $startDate tanggal awal `Y-m-d`
+     * @param string       $endDate   tanggal akhir `Y-m-d`
+     * @param int|null     $deviceId  ID mesin, atau null untuk semua mesin
+     * @param list<string> $pins      daftar PIN yang dipilih, atau kosong untuk semua
+     * @param int          $batchSize jumlah baris per potongan (minimal 1)
      *
      * @return iterable<int, array<string, mixed>> baris laporan satu per satu
      */
-    public function iterateForDate(
-        string $date,
+    public function iterateForRange(
+        string $startDate,
+        string $endDate,
         ?int $deviceId,
-        string $pin,
+        array $pins,
         int $batchSize = 1000,
     ): iterable {
         $batchSize = max(1, $batchSize);
         $offset    = 0;
 
         do {
-            $rows    = $this->findForDate($date, $deviceId, $pin, $batchSize, $offset);
+            $rows    = $this->findForRange($startDate, $endDate, $deviceId, $pins, $batchSize, $offset);
             $fetched = count($rows);
 
             foreach ($rows as $row) {
@@ -123,28 +129,34 @@ final class RawLogRepository
     }
 
     /**
-     * Menerapkan filter tanggal, mesin, dan PIN pada builder laporan.
+     * Menerapkan filter rentang tanggal, mesin, dan daftar PIN pada builder.
      *
      * Rentang waktu dipakai alih-alih `DATE(punch_time)` agar indeks
      * `raw_logs (pin, punch_time)` tetap dapat digunakan.
      *
-     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder  builder dengan alias tabel `r`
-     * @param string      $date     tanggal tap `Y-m-d`
-     * @param int|null    $deviceId ID mesin, atau null untuk semua
-     * @param string      $pin      PIN mesin, atau string kosong untuk semua
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder   builder dengan alias tabel `r`
+     * @param string                                    $startDate tanggal awal `Y-m-d`
+     * @param string                                    $endDate   tanggal akhir `Y-m-d`
+     * @param int|null                                  $deviceId  ID mesin, atau null untuk semua
+     * @param list<string>                              $pins      daftar PIN, atau kosong untuk semua
      */
-    private function applyFilters(BaseBuilder $builder, string $date, ?int $deviceId, string $pin): void
-    {
+    private function applyFilters(
+        BaseBuilder $builder,
+        string $startDate,
+        string $endDate,
+        ?int $deviceId,
+        array $pins,
+    ): void {
         $builder
-            ->where('r.punch_time >=', $date . ' 00:00:00')
-            ->where('r.punch_time <=', $date . ' 23:59:59');
+            ->where('r.punch_time >=', $startDate . ' 00:00:00')
+            ->where('r.punch_time <=', $endDate . ' 23:59:59');
 
         if ($deviceId !== null) {
             $builder->where('r.device_id', $deviceId);
         }
 
-        if ($pin !== '') {
-            $builder->where('r.pin', $pin);
+        if ($pins !== []) {
+            $builder->whereIn('r.pin', $pins);
         }
     }
 }

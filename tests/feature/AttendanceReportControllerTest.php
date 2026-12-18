@@ -168,6 +168,30 @@ final class AttendanceReportControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Filter multi-pegawai menyaring baris untuk beberapa pegawai terpilih sekaligus.
+     */
+    public function testIndexAppliesMultipleEmployeesFilter(): void
+    {
+        $result = $this->getWithSession(
+            'reports/attendance?period_start=2026-12-01&period_end=2026-12-31&employees[]=1&employees[]=2',
+            'hr',
+        );
+
+        $result->assertStatus(200);
+        $result->assertSee('3 baris ditemukan');
+
+        $onlySecond = $this->getWithSession(
+            'reports/attendance?period_start=2026-12-01&period_end=2026-12-31&employees[]=2',
+            'hr',
+        );
+
+        $onlySecond->assertStatus(200);
+        $onlySecond->assertSee('1 baris ditemukan');
+        $onlySecond->assertSee('Budi Santoso');
+        $onlySecond->assertDontSee('Andi Pratama');
+    }
+
+    /**
      * Periode tidak valid atau lebih dari 31 hari diberi peringatan.
      */
     public function testInvalidOrTooLongPeriodFallsBackToCurrentMonthWithWarning(): void

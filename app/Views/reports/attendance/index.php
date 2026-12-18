@@ -19,7 +19,7 @@ use App\Domain\Attendance\PeriodRange;
  * @var bool                                             $periodInvalid  true bila periode masukan tidak valid
  * @var int|null                                         $departmentId   ID departemen terpilih, atau null
  * @var string|null                                      $departmentName nama departemen terpilih
- * @var int|null                                         $employeeId     ID pegawai terpilih, atau null
+ * @var list<int>                                        $employeeIds    daftar ID pegawai terpilih
  * @var string                                           $status         status terpilih, atau string kosong
  * @var list<array<string, mixed>>                       $departments    pilihan departemen admin/HR
  * @var list<array<string, mixed>>                       $employees      pilihan pegawai sesuai departemen
@@ -34,7 +34,7 @@ $periodEnd      = $periodEnd ?? '';
 $periodInvalid  = $periodInvalid ?? false;
 $departmentId   = $departmentId ?? null;
 $departmentName = $departmentName ?? null;
-$employeeId     = $employeeId ?? null;
+$employeeIds    = array_map(static fn (mixed $id): string => (string) $id, $employeeIds ?? []);
 $status         = $status ?? '';
 $departments    = $departments ?? [];
 $employees      = $employees ?? [];
@@ -53,15 +53,11 @@ $departmentOptions = array_map(
     $departments,
 );
 
-$employeeOptions = array_map(
-    static function (array $employee) use ($employeeId): string {
-        $id = (int) ($employee['id'] ?? 0);
-        $label = (string) ($employee['employee_no'] ?? '') . ' - ' . (string) ($employee['name'] ?? '');
-
-        return '<option value="' . esc((string) $id, 'attr') . '"'
-            . ($employeeId === $id ? ' selected' : '') . '>'
-            . esc($label) . '</option>';
-    },
+$employeeDropdownOptions = array_map(
+    static fn (array $employee): array => [
+        'value' => (string) ($employee['id'] ?? ''),
+        'label' => (string) ($employee['employee_no'] ?? '') . ' - ' . (string) ($employee['name'] ?? ''),
+    ],
     $employees,
 );
 
@@ -116,7 +112,7 @@ $exportQuery = http_build_query(array_filter(
         'period_start' => $periodStart,
         'period_end'   => $periodEnd,
         'department'   => $departmentId,
-        'employee'     => $employeeId,
+        'employees'    => $employeeIds === [] ? null : $employeeIds,
         'status'       => $status,
     ],
     static fn (mixed $value): bool => $value !== null && $value !== '',
@@ -162,10 +158,15 @@ $exportUrl = site_url('reports/attendance/export') . ($exportQuery === '' ? '' :
             </div>
             <div class="col-sm-6 col-lg-3">
                 <label class="form-label" for="filter-employee">Pegawai</label>
-                <select class="form-select" id="filter-employee" name="employee">
-                    <option value="">Semua pegawai</option>
-                    <?= $employeeOptions === [] ? '' : implode('', $employeeOptions) ?>
-                </select>
+                <?= view('components/multi_select_dropdown', [
+                    'id'                => 'filter-employee',
+                    'name'              => 'employees[]',
+                    'placeholder'       => 'Semua pegawai',
+                    'searchPlaceholder' => 'Ketik nama atau No. pegawai...',
+                    'emptyMessage'      => 'Belum ada pegawai pada departemen ini.',
+                    'options'           => $employeeDropdownOptions,
+                    'selectedValues'    => $employeeIds,
+                ]) ?>
             </div>
             <div class="col-sm-3 col-lg-2">
                 <label class="form-label" for="filter-status">Status</label>
@@ -221,4 +222,8 @@ $exportUrl = site_url('reports/attendance/export') . ($exportQuery === '' ? '' :
         </div>
     <?php endif; ?>
 </div>
+<?= $this->endSection() ?>
+
+<?= $this->section('scripts') ?>
+<script type="module" src="<?= esc(base_url('assets/js/multi-select-dropdown.js'), 'attr') ?>"></script>
 <?= $this->endSection() ?>
