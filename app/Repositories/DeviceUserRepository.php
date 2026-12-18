@@ -91,6 +91,34 @@ final class DeviceUserRepository
     }
 
     /**
+     * Mengambil daftar PIN dan nama hasil tarikan mesin untuk filter laporan.
+     *
+     * Satu PIN dikelompokkan sekali lintas mesin; nama diambil dari snapshot
+     * mesin terlebih dahulu, lalu nama pegawai jika snapshot mesin kosong.
+     *
+     * @return list<array{pin: string, name: string|null}> daftar opsi terurut nama lalu PIN
+     */
+    public function findFilterOptions(): array
+    {
+        $rows = $this->db->table('device_users du')
+            ->select("du.pin, MAX(COALESCE(NULLIF(TRIM(du.name), ''), e.name)) AS name", false)
+            ->join('employees e', 'e.id = du.employee_id', 'left')
+            ->groupBy('du.pin')
+            ->orderBy('name', 'ASC')
+            ->orderBy('du.pin', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'pin'  => (string) $row['pin'],
+                'name' => $row['name'] === null || trim((string) $row['name']) === '' ? null : trim((string) $row['name']),
+            ],
+            $rows,
+        );
+    }
+
+    /**
      * Mencari satu pengguna mesin berdasarkan ID barisnya.
      *
      * @param int $id ID baris `device_users`

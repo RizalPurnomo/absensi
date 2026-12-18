@@ -61,6 +61,31 @@ final class RawReportServiceTest extends CIUnitTestCase
             $this->deviceRow(3, 'DEV003', 'Mesin Baru', 'pending'),
         ]);
 
+        $this->db->table('device_users')->insertBatch([
+            [
+                'device_id'     => 1,
+                'pin'           => '1001',
+                'name'          => 'Budi Mesin',
+                'privilege'     => 0,
+                'employee_id'   => 1,
+                'push_status'   => 'none',
+                'first_seen_at' => self::NOW,
+                'last_seen_at'  => self::NOW,
+                'created_at'    => self::NOW,
+            ],
+            [
+                'device_id'     => 3,
+                'pin'           => '9999',
+                'name'          => 'Tamu Mesin',
+                'privilege'     => 0,
+                'employee_id'   => null,
+                'push_status'   => 'none',
+                'first_seen_at' => self::NOW,
+                'last_seen_at'  => self::NOW,
+                'created_at'    => self::NOW,
+            ],
+        ]);
+
         $this->db->table('raw_logs')->insertBatch([
             $this->rawRow(1, 1, '1001', '2026-12-11 08:00:00', 1, 1),
             $this->rawRow(2, 1, '1001', '2026-12-11 07:00:00', 1, 15),
@@ -75,10 +100,11 @@ final class RawReportServiceTest extends CIUnitTestCase
      */
     public function testReportFiltersOneDateAndOrdersByPunchTimeDescending(): void
     {
-        $result = $this->service()->report(self::DATE, null, null, 1, 25, $this->now());
+        $result = $this->service()->report(self::DATE, self::DATE, null, null, 1, 25, $this->now());
 
-        self::assertSame(self::DATE, $result['date']);
-        self::assertFalse($result['dateInvalid']);
+        self::assertSame(self::DATE, $result['periodStart']);
+        self::assertSame(self::DATE, $result['periodEnd']);
+        self::assertFalse($result['periodInvalid']);
         self::assertSame(4, $result['total']);
         self::assertSame(
             ['9999', '2002', '1001', '1001'],
@@ -87,45 +113,62 @@ final class RawReportServiceTest extends CIUnitTestCase
         self::assertSame('active', (string) $result['items'][2]['device_status']);
         self::assertSame('Pegawai Satu', (string) $result['items'][2]['employee_name']);
         self::assertNull($result['items'][0]['employee_name']);
+        self::assertSame('Tamu Mesin', (string) $result['items'][0]['device_user_name']);
         self::assertSame('DEV003', (string) $result['items'][0]['serial_number']);
     }
 
     /**
-     * Filter mesin dan PIN dapat digabung tanpa mengubah data.
+     * Filter rentang tanggal, mesin, dan beberapa PIN dapat digabung.
      */
-    public function testReportFiltersByDeviceAndPin(): void
+    public function testReportFiltersByPeriodDeviceAndMultiplePins(): void
     {
-        $byDevice = $this->service()->report(self::DATE, 1, null, 1, 25, $this->now());
+        $range = $this->service()->report('2026-12-10', '2026-12-11', null, null, 1, 25, $this->now());
+        self::assertSame(5, $range['total']);
+
+        $byDevice = $this->service()->report(self::DATE, self::DATE, 1, null, 1, 25, $this->now());
         self::assertSame(2, $byDevice['total']);
         self::assertSame([1, 1], array_map(
             static fn (array $row): int => (int) $row['device_id'],
             $byDevice['items'],
         ));
 
-        $byPin = $this->service()->report(self::DATE, 2, '2002', 1, 25, $this->now());
+        $byMultiPins = $this->service()->report('2026-12-10', '2026-12-11', null, ['1001', '2002'], 1, 25, $this->now());
+        self::assertSame(4, $byMultiPins['total']);
+        self::assertSame(['2002', '1001', '1001', '1001'], array_map(
+            static fn (array $row): string => (string) $row['pin'],
+            $byMultiPins['items'],
+        ));
+
+        $byPin = $this->service()->report(self::DATE, self::DATE, 2, '2002', 1, 25, $this->now());
         self::assertSame(1, $byPin['total']);
         self::assertSame('Pegawai Dua', (string) $byPin['items'][0]['employee_name']);
         self::assertSame('disabled', (string) $byPin['items'][0]['device_status']);
         self::assertNull($byPin['items'][0]['verify_type']);
 
-        $unknown = $this->service()->report(self::DATE, null, '0000', 1, 25, $this->now());
+        $unknown = $this->service()->report(self::DATE, self::DATE, null, '0000', 1, 25, $this->now());
         self::assertSame(0, $unknown['total']);
         self::assertSame([], $unknown['items']);
     }
 
     /**
-     * Tanggal kosong atau tidak valid memakai hari ini dan ditandai di hasil.
+     * Tanggal kosong, terbalik, melebihi 31 hari, atau tidak valid memakai hari ini.
      */
-    public function testReportDefaultsToTodayForEmptyOrInvalidDate(): void
+    public function testReportDefaultsToTodayForEmptyOrInvalidPeriod(): void
     {
-        $empty = $this->service()->report(null, null, null, 1, 25, $this->now());
-        self::assertSame(self::DATE, $empty['date']);
-        self::assertFalse($empty['dateInvalid']);
+        $empty = $this->service()->report(null, null, null, null, 1, 25, $this->now());
+        self::assertSame(self::DATE, $empty['periodStart']);
+        self::assertSame(self::DATE, $empty['periodEnd']);
+        self::assertFalse($empty['periodInvalid']);
 
-        $invalid = $this->service()->report('2026-02-31', null, null, 1, 25, $this->now());
-        self::assertSame(self::DATE, $invalid['date']);
-        self::assertTrue($invalid['dateInvalid']);
+        $invalid = $this->service()->report('2026-02-31', '2026-02-31', null, null, 1, 25, $this->now());
+        self::assertSame(self::DATE, $invalid['periodStart']);
+        self::assertSame(self::DATE, $invalid['periodEnd']);
+        self::assertTrue($invalid['periodInvalid']);
         self::assertSame(4, $invalid['total']);
+
+        $tooLong = $this->service()->report('2026-11-01', '2026-12-15', null, null, 1, 25, $this->now());
+        self::assertSame(self::DATE, $tooLong['periodStart']);
+        self::assertTrue($tooLong['periodInvalid']);
     }
 
     /**
@@ -133,27 +176,31 @@ final class RawReportServiceTest extends CIUnitTestCase
      */
     public function testReportPaginatesAndClampsOutOfRangePage(): void
     {
-        $first = $this->service()->report(self::DATE, null, null, 1, 3, $this->now());
+        $first = $this->service()->report(self::DATE, self::DATE, null, null, 1, 3, $this->now());
         self::assertSame(4, $first['total']);
         self::assertSame(1, $first['page']);
         self::assertCount(3, $first['items']);
 
-        $overflow = $this->service()->report(self::DATE, null, null, 99, 3, $this->now());
+        $overflow = $this->service()->report(self::DATE, self::DATE, null, null, 99, 3, $this->now());
         self::assertSame(2, $overflow['page']);
         self::assertCount(1, $overflow['items']);
         self::assertSame('1001', (string) $overflow['items'][0]['pin']);
     }
 
     /**
-     * Pilihan filter mesin memuat seluruh mesin terurut nama.
+     * Pilihan filter mesin dan pegawai tarikan mesin dimuat dari tabel masing-masing.
      */
-    public function testReportProvidesDeviceFilterOptions(): void
+    public function testReportProvidesDeviceAndMachineUserFilterOptions(): void
     {
-        $result = $this->service()->report(self::DATE, null, null, 1, 25, $this->now());
+        $result = $this->service()->report(self::DATE, self::DATE, null, null, 1, 25, $this->now());
 
         self::assertSame(
             ['Mesin Baru', 'Mesin Lama', 'Mesin Utama'],
             array_map(static fn (array $row): string => (string) $row['name'], $result['devices']),
+        );
+        self::assertSame(
+            ['1001', '9999'],
+            array_map(static fn (array $row): string => (string) $row['pin'], $result['deviceUsers']),
         );
     }
 

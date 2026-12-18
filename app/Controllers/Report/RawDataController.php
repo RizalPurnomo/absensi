@@ -14,7 +14,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Menampilkan laporan Raw Data seluruh tap mesin pada satu tanggal.
+ * Menampilkan laporan Raw Data seluruh tap mesin pada satu rentang tanggal.
  *
  * Layer: Controller. Filter diteruskan ke `RawReportService`; halaman tidak
  * menerapkan aturan kehadiran apa pun sesuai UI_REPORTS bagian 7.4.
@@ -24,18 +24,20 @@ use DateTimeZone;
 final class RawDataController extends BaseController
 {
     /**
-     * Menampilkan laporan Raw Data dengan filter tanggal, mesin, dan PIN.
+     * Menampilkan laporan Raw Data dengan filter rentang tanggal, mesin, dan pegawai.
      *
      * @return string HTML halaman laporan Raw Data
      */
     public function index(): string
     {
+        [$periodStart, $periodEnd] = $this->selectedPeriod();
         $page    = max(1, (int) $this->request->getGet('page'));
         $perPage = (int) config(Pager::class)->perPage;
         $result  = Services::rawReportService()->report(
-            $this->getString('date'),
+            $periodStart,
+            $periodEnd,
             $this->getInt('device'),
-            $this->getString('pin'),
+            $this->selectedPins(),
             $page,
             $perPage,
             $this->now(),
@@ -45,33 +47,78 @@ final class RawDataController extends BaseController
         $pager->makeLinks($result['page'], $result['perPage'], $result['total'], 'bootstrap_full');
 
         return view('reports/raw/index', [
-            'items'       => $result['items'],
-            'total'       => $result['total'],
-            'date'        => $result['date'],
-            'dateInvalid' => $result['dateInvalid'],
-            'deviceId'    => $result['deviceId'],
-            'pin'         => $result['pin'],
-            'devices'     => $result['devices'],
-            'pager'       => $pager,
+            'items'         => $result['items'],
+            'total'         => $result['total'],
+            'periodStart'   => $result['periodStart'],
+            'periodEnd'     => $result['periodEnd'],
+            'periodInvalid' => $result['periodInvalid'],
+            'deviceId'      => $result['deviceId'],
+            'pins'          => $result['pins'],
+            'devices'       => $result['devices'],
+            'deviceUsers'   => $result['deviceUsers'],
+            'pager'         => $pager,
         ]);
     }
 
     /**
-     * Mengunduh seluruh tap pada satu tanggal yang cocok filter sebagai CSV.
+     * Mengunduh seluruh tap pada rentang tanggal yang cocok filter sebagai CSV.
      *
      * Baris di-stream dari service sehingga tidak bergantung pada paginasi
-     * halaman. Filename memuat tanggal laporan agar mudah dikenali.
+     * halaman. Filename memuat rentang tanggal laporan agar mudah dikenali.
      *
      * @return ResponseInterface respons unduhan CSV
      */
     public function export(): ResponseInterface
     {
+        [$periodStart, $periodEnd] = $this->selectedPeriod();
+
         return CsvResponse::fromExport(Services::rawReportService()->export(
-            $this->getString('date'),
+            $periodStart,
+            $periodEnd,
             $this->getInt('device'),
-            $this->getString('pin'),
+            $this->selectedPins(),
             $this->now(),
         ));
+    }
+
+    /**
+     * Membaca rentang periode dari `period_start`/`period_end` atau fallback `date`.
+     *
+     * @return array{0: string|null, 1: string|null} pasangan tanggal mulai dan selesai
+     */
+    private function selectedPeriod(): array
+    {
+        $start = $this->getString('period_start');
+        $end   = $this->getString('period_end');
+
+        if ($start === null && $end === null) {
+            $singleDate = $this->getString('date');
+
+            return [$singleDate, $singleDate];
+        }
+
+        return [$start, $end];
+    }
+
+    /**
+     * Membaca daftar PIN terpilih dari `pins[]` atau fallback `pin`.
+     *
+     * @return list<string> daftar PIN yang dipilih pengguna
+     */
+    private function selectedPins(): array
+    {
+        $pins = $this->request->getGet('pins');
+
+        if (is_array($pins)) {
+            return array_values(array_filter(
+                $pins,
+                static fn (mixed $item): bool => is_string($item) && trim($item) !== '',
+            ));
+        }
+
+        $singlePin = $this->getString('pin');
+
+        return $singlePin !== null && trim($singlePin) !== '' ? [$singlePin] : [];
     }
 
     /**

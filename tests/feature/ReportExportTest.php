@@ -320,8 +320,9 @@ final class ReportExportTest extends CIUnitTestCase
 
         $export = Services::rawReportService(false)->export(
             '2026-10-10',
+            '2026-10-10',
             null,
-            '',
+            [],
             $this->now(),
         );
 

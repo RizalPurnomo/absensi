@@ -198,6 +198,37 @@ final class DeviceUserIngestTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan payload `table=OPERLOG` berisi baris `USER PIN=...` tersimpan
+     * ke `device_users` dan body-nya tidak ditulis ke log request.
+     */
+    public function testStoresOperlogUserLinesWithoutLoggingBody(): void
+    {
+        $this->insertDevice(self::SERIAL, 'active', 1);
+
+        $body = implode("\n", [
+            "USER PIN=1001\tName=Budi ZKTeco\tPri=0\tPasswd=rahasia\tCard=123456\tGrp=1",
+            "USER PIN=9999\tName=Sari Baru\tPri=14\tPasswd=\tCard=",
+            "FP PIN=1001\tFID=6\tSize=10\tValid=1\tTMP=AAAA",
+        ]);
+
+        $result = $this->push(self::SERIAL, $body, 'OPERLOG');
+
+        self::assertSame('OK', (string) $result->response()->getBody());
+        self::assertSame(2, $this->db->table('device_users')->countAllResults());
+
+        $budi = $this->userRow('1001');
+        self::assertSame('Budi ZKTeco', $budi['name']);
+        self::assertSame(1, (int) $budi['employee_id']);
+
+        $sari = $this->userRow('9999');
+        self::assertSame('Sari Baru', $sari['name']);
+        self::assertSame(14, (int) $sari['privilege']);
+        self::assertNull($sari['employee_id']);
+
+        self::assertNull($this->requestLogRow()['body']);
+    }
+
+    /**
      * Mengirim POST cdata dengan body mentah seperti mesin absensi.
      *
      * @param string $serialNumber serial number mesin

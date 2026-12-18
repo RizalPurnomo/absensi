@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Attendance\PeriodRange;
 use App\Domain\Device\DeviceStatus;
 use App\Domain\Report\CsvExport;
 use App\Repositories\DeviceRepository;
+use App\Repositories\DeviceUserRepository;
 use App\Repositories\RawLogRepository;
 use DateTimeImmutable;
 
 /**
- * Menyediakan data laporan Raw Data: filter tanggal, mesin, dan PIN dengan
- * paginasi sisi server.
+ * Menyediakan data laporan Raw Data: filter rentang tanggal, mesin, dan
+ * pegawai (berdasarkan PIN tarikan mesin) dengan paginasi sisi server.
  *
  * Layer: Service. Laporan ini sengaja tidak menerapkan aturan kehadiran apa
  * pun; service hanya menormalkan filter, membatasi halaman, dan mengambil
@@ -26,82 +28,96 @@ final class RawReportService
     public const DATE_FORMAT = 'Y-m-d';
 
     /**
-     * @param RawLogRepository $logs    data tap mentah beserta mesin dan pegawai
-     * @param DeviceRepository $devices pilihan mesin pada form filter
+     * @param RawLogRepository     $logs        data tap mentah beserta mesin dan pegawai
+     * @param DeviceRepository     $devices     pilihan mesin pada form filter
+     * @param DeviceUserRepository $deviceUsers pilihan pegawai hasil tarikan mesin
      */
     public function __construct(
         private readonly RawLogRepository $logs,
         private readonly DeviceRepository $devices,
+        private readonly DeviceUserRepository $deviceUsers,
     ) {
     }
 
     /**
      * Mengambil satu halaman laporan Raw Data.
      *
-     * Tanggal kosong atau tidak valid diganti tanggal hari ini agar halaman
+     * Rentang kosong atau tidak valid diganti tanggal hari ini agar halaman
      * pertama tetap dapat dibuka tanpa memindai seluruh tabel. Flag
-     * `dateInvalid` dipakai view untuk memberi peringatan.
+     * `periodInvalid` dipakai view untuk memberi peringatan.
      *
      * Aturan bisnis: docs/UI_REPORTS.md bagian 7.4.
      *
-     * @param string|null       $date     tanggal filter `Y-m-d`, atau null
-     * @param int|null          $deviceId ID mesin, atau null untuk semua
-     * @param string|null       $pin      PIN mesin, atau null/string kosong untuk semua
-     * @param int               $page     halaman yang diminta (mulai 1)
-     * @param int               $perPage  jumlah baris per halaman
-     * @param DateTimeImmutable $now      waktu aplikasi untuk tanggal bawaan
+     * @param string|null              $periodStart tanggal awal `Y-m-d`, atau null
+     * @param string|null              $periodEnd   tanggal akhir `Y-m-d`, atau null
+     * @param int|null                 $deviceId    ID mesin, atau null untuk semua
+     * @param string|list<string>|null $pins        PIN atau daftar PIN, atau null untuk semua
+     * @param int                      $page        halaman yang diminta (mulai 1)
+     * @param int                      $perPage     jumlah baris per halaman
+     * @param DateTimeImmutable        $now         waktu aplikasi untuk tanggal bawaan
      *
      * @return array{
      *     items: list<array<string, mixed>>,
      *     total: int,
      *     page: int,
      *     perPage: int,
-     *     date: string,
-     *     dateInvalid: bool,
+     *     periodStart: string,
+     *     periodEnd: string,
+     *     periodInvalid: bool,
      *     deviceId: int|null,
-     *     pin: string,
-     *     devices: list<array<string, mixed>>
+     *     pins: list<string>,
+     *     devices: list<array<string, mixed>>,
+     *     deviceUsers: list<array{pin: string, name: string|null}>
      * } data laporan dan nilai filter yang sudah dinormalkan
      *
-     * Contoh: filter tanggal 2026-12-11 dan PIN 1001 => hanya tap PIN itu pada hari tersebut.
+     * Contoh: filter 2026-12-10 s.d. 2026-12-11 dan PIN ['1001', '2002'] => tap PIN tersebut pada rentang itu.
      */
     public function report(
-        ?string $date,
+        ?string $periodStart,
+        ?string $periodEnd,
         ?int $deviceId,
-        ?string $pin,
+        string|array|null $pins,
         int $page,
         int $perPage,
         DateTimeImmutable $now,
     ): array {
-        $normalizedDate = $this->normalizeDate($date, $now);
-        $selectedPin    = trim((string) $pin);
+        $period         = $this->normalizePeriod($periodStart, $periodEnd, $now);
+        $selectedPins   = $this->normalizePins($pins);
         $selectedDevice = $deviceId !== null && $deviceId > 0 ? $deviceId : null;
         $perPage        = max(1, $perPage);
-        $total          = $this->logs->countForDate($normalizedDate['date'], $selectedDevice, $selectedPin);
+        $total          = $this->logs->countForRange(
+            $period['start'],
+            $period['end'],
+            $selectedDevice,
+            $selectedPins,
+        );
         $pageCount      = max(1, (int) ceil($total / $perPage));
         $page           = min(max(1, $page), $pageCount);
 
         return [
-            'items'       => $this->logs->findForDate(
-                $normalizedDate['date'],
+            'items'         => $this->logs->findForRange(
+                $period['start'],
+                $period['end'],
                 $selectedDevice,
-                $selectedPin,
+                $selectedPins,
                 $perPage,
                 ($page - 1) * $perPage,
             ),
-            'total'       => $total,
-            'page'        => $page,
-            'perPage'     => $perPage,
-            'date'        => $normalizedDate['date'],
-            'dateInvalid' => $normalizedDate['invalid'],
-            'deviceId'    => $selectedDevice,
-            'pin'         => $selectedPin,
-            'devices'     => $this->devices->findOptions(),
+            'total'         => $total,
+            'page'          => $page,
+            'perPage'       => $perPage,
+            'periodStart'   => $period['start'],
+            'periodEnd'     => $period['end'],
+            'periodInvalid' => $period['invalid'],
+            'deviceId'      => $selectedDevice,
+            'pins'          => $selectedPins,
+            'devices'       => $this->devices->findOptions(),
+            'deviceUsers'   => $this->deviceUsers->findFilterOptions(),
         ];
     }
 
     /**
-     * Menyiapkan berkas CSV seluruh tap pada satu tanggal sesuai filter.
+     * Menyiapkan berkas CSV seluruh tap pada rentang tanggal sesuai filter.
      *
      * Baris diambil per potongan dari repository sehingga export tidak pernah
      * memuat seluruh log ke memori. Format tanggal dan jam mengikuti aturan
@@ -109,25 +125,30 @@ final class RawReportService
      *
      * Aturan bisnis: UI_REPORTS bagian 7.4 (Export CSV).
      *
-     * @param string|null       $date     tanggal filter `Y-m-d`, atau null
-     * @param int|null          $deviceId ID mesin, atau null untuk semua
-     * @param string|null       $pin      PIN mesin, atau null/string kosong untuk semua
-     * @param DateTimeImmutable $now      waktu aplikasi untuk tanggal bawaan
+     * @param string|null              $periodStart tanggal awal `Y-m-d`, atau null
+     * @param string|null              $periodEnd   tanggal akhir `Y-m-d`, atau null
+     * @param int|null                 $deviceId    ID mesin, atau null untuk semua
+     * @param string|list<string>|null $pins        PIN atau daftar PIN, atau null untuk semua
+     * @param DateTimeImmutable        $now         waktu aplikasi untuk tanggal bawaan
      *
      * @return CsvExport nama berkas, header, dan generator baris CSV
      */
     public function export(
-        ?string $date,
+        ?string $periodStart,
+        ?string $periodEnd,
         ?int $deviceId,
-        ?string $pin,
+        string|array|null $pins,
         DateTimeImmutable $now,
     ): CsvExport {
-        $normalizedDate = $this->normalizeDate($date, $now);
-        $selectedPin    = trim((string) $pin);
+        $period         = $this->normalizePeriod($periodStart, $periodEnd, $now);
+        $selectedPins   = $this->normalizePins($pins);
         $selectedDevice = $deviceId !== null && $deviceId > 0 ? $deviceId : null;
+        $filename       = $period['start'] === $period['end']
+            ? 'raw-data-' . $period['start'] . '.csv'
+            : 'raw-data-' . $period['start'] . '_' . $period['end'] . '.csv';
 
         return new CsvExport(
-            'raw-data-' . $normalizedDate['date'] . '.csv',
+            $filename,
             [
                 'Waktu Tap',
                 'Mesin',
@@ -137,22 +158,23 @@ final class RawReportService
                 'Verify',
                 'Diterima Pada',
             ],
-            $this->exportRows($normalizedDate['date'], $selectedDevice, $selectedPin),
+            $this->exportRows($period['start'], $period['end'], $selectedDevice, $selectedPins),
         );
     }
 
     /**
      * Mengalirkan baris CSV Raw Data satu per satu.
      *
-     * @param string   $date     tanggal tap `Y-m-d`
-     * @param int|null $deviceId ID mesin, atau null untuk semua
-     * @param string   $pin      PIN mesin, atau string kosong untuk semua
+     * @param string       $startDate tanggal awal `Y-m-d`
+     * @param string       $endDate   tanggal akhir `Y-m-d`
+     * @param int|null     $deviceId  ID mesin, atau null untuk semua
+     * @param list<string> $pins      daftar PIN, atau kosong untuk semua
      *
      * @return iterable<int, list<string>> baris CSV siap tulis
      */
-    private function exportRows(string $date, ?int $deviceId, string $pin): iterable
+    private function exportRows(string $startDate, string $endDate, ?int $deviceId, array $pins): iterable
     {
-        foreach ($this->logs->iterateForDate($date, $deviceId, $pin) as $row) {
+        foreach ($this->logs->iterateForRange($startDate, $endDate, $deviceId, $pins) as $row) {
             yield $this->exportRow($row);
         }
     }
@@ -166,18 +188,22 @@ final class RawReportService
      */
     private function exportRow(array $row): array
     {
-        $deviceName  = trim((string) ($row['device_name'] ?? ''));
-        $serial      = (string) ($row['serial_number'] ?? '');
-        $deviceLabel = $deviceName === '' ? $serial : $deviceName;
-        $statusValue = (string) ($row['device_status'] ?? '');
-        $statusLabel = DeviceStatus::tryFrom($statusValue)?->label() ?? $statusValue;
-        $employee    = $row['employee_name'] ?? null;
+        $deviceName     = trim((string) ($row['device_name'] ?? ''));
+        $serial         = (string) ($row['serial_number'] ?? '');
+        $deviceLabel    = $deviceName === '' ? $serial : $deviceName;
+        $statusValue    = (string) ($row['device_status'] ?? '');
+        $statusLabel    = DeviceStatus::tryFrom($statusValue)?->label() ?? $statusValue;
+        $employee       = $row['employee_name'] ?? null;
+        $deviceUserName = trim((string) ($row['device_user_name'] ?? ''));
+        $displayName    = $employee !== null
+            ? (string) $employee
+            : ($deviceUserName !== '' ? $deviceUserName : 'Belum terdaftar');
 
         return [
             format_date(is_string($row['punch_time'] ?? null) ? $row['punch_time'] : null, 'd-m-Y H:i'),
             $deviceLabel,
             (string) ($row['pin'] ?? ''),
-            $employee === null ? 'Belum terdaftar' : (string) $employee,
+            $displayName,
             $statusLabel,
             $row['verify_type'] === null ? '' : (string) (int) $row['verify_type'],
             format_date(is_string($row['received_at'] ?? null) ? $row['received_at'] : null, 'd-m-Y H:i'),
@@ -185,27 +211,57 @@ final class RawReportService
     }
 
     /**
-     * Menormalkan tanggal filter dan menandai nilai yang tidak valid.
+     * Menormalkan rentang tanggal filter dan menandai masukan yang tidak valid.
      *
-     * @param string|null       $value tanggal masukan `Y-m-d`, atau null
-     * @param DateTimeImmutable $now   waktu aplikasi untuk tanggal bawaan
+     * @param string|null       $periodStart tanggal awal masukan `Y-m-d`, atau null
+     * @param string|null       $periodEnd   tanggal akhir masukan `Y-m-d`, atau null
+     * @param DateTimeImmutable $now         waktu aplikasi untuk tanggal bawaan
      *
-     * @return array{date: string, invalid: bool} tanggal terpilih dan status validitas
+     * @return array{start: string, end: string, invalid: bool} rentang terpilih dan status validitas
      */
-    private function normalizeDate(?string $value, DateTimeImmutable $now): array
+    private function normalizePeriod(?string $periodStart, ?string $periodEnd, DateTimeImmutable $now): array
     {
-        $value = trim((string) $value);
+        $startText = trim((string) $periodStart);
+        $endText   = trim((string) $periodEnd);
+        $today     = $now->format(self::DATE_FORMAT);
 
-        if ($value === '') {
-            return ['date' => $now->format(self::DATE_FORMAT), 'invalid' => false];
+        if ($startText === '' && $endText === '') {
+            return ['start' => $today, 'end' => $today, 'invalid' => false];
         }
 
-        $parsed = DateTimeImmutable::createFromFormat('!' . self::DATE_FORMAT, $value);
+        $range = PeriodRange::fromStrings($startText, $endText);
 
-        if (! $parsed instanceof DateTimeImmutable || $parsed->format(self::DATE_FORMAT) !== $value) {
-            return ['date' => $now->format(self::DATE_FORMAT), 'invalid' => true];
+        if ($range !== null) {
+            return ['start' => $range->start(), 'end' => $range->end(), 'invalid' => false];
         }
 
-        return ['date' => $value, 'invalid' => false];
+        return ['start' => $today, 'end' => $today, 'invalid' => true];
+    }
+
+    /**
+     * Menormalkan satu atau beberapa PIN menjadi daftar PIN unik tanpa nilai kosong.
+     *
+     * @param string|list<string>|null $pins masukan PIN dari filter
+     *
+     * @return list<string> daftar PIN unik yang sudah dipangkas
+     */
+    private function normalizePins(string|array|null $pins): array
+    {
+        $raw = is_array($pins) ? $pins : ($pins === null ? [] : [$pins]);
+        $map = [];
+
+        foreach ($raw as $item) {
+            if (! is_string($item)) {
+                continue;
+            }
+
+            $trimmed = trim($item);
+
+            if ($trimmed !== '') {
+                $map[$trimmed] = true;
+            }
+        }
+
+        return array_keys($map);
     }
 }

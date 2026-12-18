@@ -39,9 +39,9 @@
 
 ### 7.4 Spesifikasi laporan
 
-**Raw Data** — filter: tanggal (wajib), mesin, PIN. Kolom: waktu tap, mesin, PIN, nama pegawai (jika terpetakan; jika tidak: belum terdaftar), status mesin, verify, diterima pada. Urut waktu menurun. Tanpa aturan bisnis apa pun.
+**Raw Data** — filter: periode mulai dan selesai (wajib, maksimum 31 hari), mesin, pegawai multi-pilih (diambil dari tarikan mesin `device_users`, filter berdasarkan `PIN`). Kolom: waktu tap, mesin, PIN, nama pegawai (jika terpetakan ke master pegawai; jika tidak, fallback ke nama tarikan mesin `device_users.name`; jika belum ada keduanya: belum terdaftar), status mesin, verify, diterima pada. Urut waktu menurun. Tanpa aturan bisnis apa pun.
 
-**Attendance Report** — filter: periode (wajib, maksimum 31 hari), departemen, pegawai, status. Kolom: Tanggal, No. Pegawai, Nama, Departemen, Shift, Jam Masuk (`first_in`), Jam Pulang (`last_out`), Status, Keterangan, Terlambat (menit), Pulang Cepat (menit), Durasi Kerja (jam:menit), Lembur (jam:menit). Kolom Keterangan diturunkan: “Terlambat n mnt”, “Pulang cepat n mnt”, nama jenis exception, atau nama hari libur.
+**Attendance Report** — filter: periode (wajib, maksimum 31 hari), departemen, pegawai multi-pilih, status. Kolom: Tanggal, No. Pegawai, Nama, Departemen, Shift, Jam Masuk (`first_in`), Jam Pulang (`last_out`), Status, Keterangan, Terlambat (menit), Pulang Cepat (menit), Durasi Kerja (jam:menit), Lembur (jam:menit). Kolom Keterangan diturunkan: “Terlambat n mnt”, “Pulang cepat n mnt”, nama jenis exception, atau nama hari libur.
 
 **Summary Report** — filter: bulan atau rentang periode payroll, departemen. Kolom: No. Pegawai, Nama, Departemen, Hari Kerja Terjadwal, Hadir, Terlambat (hari), Total Menit Terlambat, Sakit, Izin, Cuti, Dinas Luar, Alpha, Perlu Koreksi, Total Jam Kerja, Total Lembur (jam). Ada baris subtotal per departemen. “Hari Kerja Terjadwal” = jumlah baris yang memiliki shift (status bukan `LIBUR`/`OFF`). Dihitung dengan agregasi SQL di Repository, bukan loop PHP.
 

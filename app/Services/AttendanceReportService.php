@@ -50,14 +50,14 @@ final class AttendanceReportService
      *
      * Aturan bisnis: UI_REPORTS bagian 7.4 (periode wajib, maksimum 31 hari).
      *
-     * @param string|null       $periodStart  tanggal awal `Y-m-d`, atau null
-     * @param string|null       $periodEnd    tanggal akhir `Y-m-d`, atau null
-     * @param int|null          $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null          $employeeId   ID pegawai, atau null untuk semua
-     * @param string|null       $status       status kehadiran, atau null untuk semua
-     * @param int               $page         halaman yang diminta (mulai 1)
-     * @param int               $perPage      jumlah baris per halaman
-     * @param DateTimeImmutable $now          waktu aplikasi untuk periode bawaan
+     * @param string|null             $periodStart    tanggal awal `Y-m-d`, atau null
+     * @param string|null             $periodEnd      tanggal akhir `Y-m-d`, atau null
+     * @param int|null                $departmentId   ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|list<int|string>|null $employeeFilter ID pegawai atau daftar ID pegawai, atau null untuk semua
+     * @param string|null             $status         status kehadiran, atau null untuk semua
+     * @param int                     $page           halaman yang diminta (mulai 1)
+     * @param int                     $perPage        jumlah baris per halaman
+     * @param DateTimeImmutable       $now            waktu aplikasi untuk periode bawaan
      *
      * @return array{
      *     items: list<array<string, mixed>>,
@@ -70,6 +70,7 @@ final class AttendanceReportService
      *     departmentId: int|null,
      *     departmentName: string|null,
      *     employeeId: int|null,
+     *     employeeIds: list<int>,
      *     status: string,
      *     departments: list<array<string, mixed>>,
      *     employees: list<array<string, mixed>>
@@ -81,30 +82,30 @@ final class AttendanceReportService
         ?string $periodStart,
         ?string $periodEnd,
         ?int $departmentId,
-        ?int $employeeId,
+        int|array|null $employeeFilter,
         ?string $status,
         int $page,
         int $perPage,
         DateTimeImmutable $now,
     ): array {
-        $period             = $this->normalizePeriod($periodStart, $periodEnd, $now);
-        $selectedEmployeeId = $employeeId !== null && $employeeId > 0 ? $employeeId : null;
-        $selectedStatus     = $this->normalizeStatus($status);
-        $perPage            = max(1, $perPage);
-        $total              = $this->reports->count(
+        $period              = $this->normalizePeriod($periodStart, $periodEnd, $now);
+        $selectedEmployeeIds = $this->normalizeEmployeeIds($employeeFilter);
+        $selectedStatus      = $this->normalizeStatus($status);
+        $perPage             = max(1, $perPage);
+        $total               = $this->reports->count(
             $period['range']->start(),
             $period['range']->end(),
             $departmentId,
-            $selectedEmployeeId,
+            $selectedEmployeeIds,
             $selectedStatus,
         );
-        $pageCount          = max(1, (int) ceil($total / $perPage));
-        $page               = min(max(1, $page), $pageCount);
-        $rows               = $this->reports->findPage(
+        $pageCount           = max(1, (int) ceil($total / $perPage));
+        $page                = min(max(1, $page), $pageCount);
+        $rows                = $this->reports->findPage(
             $period['range']->start(),
             $period['range']->end(),
             $departmentId,
-            $selectedEmployeeId,
+            $selectedEmployeeIds,
             $selectedStatus,
             $perPage,
             ($page - 1) * $perPage,
@@ -120,7 +121,8 @@ final class AttendanceReportService
             'periodInvalid'  => $period['invalid'],
             'departmentId'   => $departmentId,
             'departmentName' => $this->departmentName($departmentId),
-            'employeeId'     => $selectedEmployeeId,
+            'employeeId'     => $selectedEmployeeIds[0] ?? null,
+            'employeeIds'    => $selectedEmployeeIds,
             'status'         => $selectedStatus,
             'departments'    => $this->departments->findAll(),
             'employees'      => $this->employees->findOptions($departmentId),
@@ -136,12 +138,12 @@ final class AttendanceReportService
      *
      * Aturan bisnis: UI_REPORTS bagian 7.4 (Export CSV, kolom Keterangan turunan).
      *
-     * @param string|null       $periodStart  tanggal awal `Y-m-d`, atau null
-     * @param string|null       $periodEnd    tanggal akhir `Y-m-d`, atau null
-     * @param int|null          $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null          $employeeId   ID pegawai, atau null untuk semua
-     * @param string|null       $status       status kehadiran, atau null untuk semua
-     * @param DateTimeImmutable $now          waktu aplikasi untuk periode bawaan
+     * @param string|null             $periodStart    tanggal awal `Y-m-d`, atau null
+     * @param string|null             $periodEnd      tanggal akhir `Y-m-d`, atau null
+     * @param int|null                $departmentId   ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param int|list<int|string>|null $employeeFilter ID pegawai atau daftar ID pegawai, atau null untuk semua
+     * @param string|null             $status         status kehadiran, atau null untuk semua
+     * @param DateTimeImmutable       $now            waktu aplikasi untuk periode bawaan
      *
      * @return CsvExport nama berkas, header, dan generator baris CSV
      */
@@ -149,15 +151,15 @@ final class AttendanceReportService
         ?string $periodStart,
         ?string $periodEnd,
         ?int $departmentId,
-        ?int $employeeId,
+        int|array|null $employeeFilter,
         ?string $status,
         DateTimeImmutable $now,
     ): CsvExport {
-        $period             = $this->normalizePeriod($periodStart, $periodEnd, $now);
-        $selectedEmployeeId = $employeeId !== null && $employeeId > 0 ? $employeeId : null;
-        $selectedStatus     = $this->normalizeStatus($status);
-        $start              = $period['range']->start();
-        $end                = $period['range']->end();
+        $period              = $this->normalizePeriod($periodStart, $periodEnd, $now);
+        $selectedEmployeeIds = $this->normalizeEmployeeIds($employeeFilter);
+        $selectedStatus      = $this->normalizeStatus($status);
+        $start               = $period['range']->start();
+        $end                 = $period['range']->end();
 
         return new CsvExport(
             'attendance-' . $start . '_' . $end . '.csv',
@@ -176,18 +178,18 @@ final class AttendanceReportService
                 'Durasi Kerja (jam:menit)',
                 'Lembur (jam:menit)',
             ],
-            $this->exportRows($start, $end, $departmentId, $selectedEmployeeId, $selectedStatus),
+            $this->exportRows($start, $end, $departmentId, $selectedEmployeeIds, $selectedStatus),
         );
     }
 
     /**
      * Mengalirkan baris CSV Attendance Report satu per satu.
      *
-     * @param string      $start        tanggal awal periode `Y-m-d`
-     * @param string      $end          tanggal akhir periode `Y-m-d`
-     * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
-     * @param string      $status       status valid, atau string kosong untuk semua
+     * @param string    $start        tanggal awal periode `Y-m-d`
+     * @param string    $end          tanggal akhir periode `Y-m-d`
+     * @param int|null  $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
+     * @param list<int> $employeeIds  daftar ID pegawai, atau kosong untuk semua
+     * @param string    $status       status valid, atau string kosong untuk semua
      *
      * @return iterable<int, list<string>> baris CSV siap tulis
      */
@@ -195,12 +197,42 @@ final class AttendanceReportService
         string $start,
         string $end,
         ?int $departmentId,
-        ?int $employeeId,
+        array $employeeIds,
         string $status,
     ): iterable {
-        foreach ($this->reports->iterate($start, $end, $departmentId, $employeeId, $status) as $row) {
+        foreach ($this->reports->iterate($start, $end, $departmentId, $employeeIds, $status) as $row) {
             yield $this->exportRow($row);
         }
+    }
+
+    /**
+     * Menormalkan filter satu atau beberapa ID pegawai menjadi list bilangan positif unik.
+     *
+     * @param int|list<int|string>|null $employeeFilter masukan filter pegawai
+     *
+     * @return list<int> daftar ID pegawai unik positif
+     */
+    private function normalizeEmployeeIds(int|array|null $employeeFilter): array
+    {
+        if (is_int($employeeFilter)) {
+            return $employeeFilter > 0 ? [$employeeFilter] : [];
+        }
+
+        if (! is_array($employeeFilter)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($employeeFilter as $item) {
+            $id = is_int($item) ? $item : (is_string($item) && ctype_digit($item) ? (int) $item : 0);
+
+            if ($id > 0) {
+                $ids[$id] = true;
+            }
+        }
+
+        return array_keys($ids);
     }
 
     /**

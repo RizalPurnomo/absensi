@@ -32,6 +32,9 @@ final class AdmsProtocol
     /** Nama tabel USERINFO (daftar pegawai mesin) pada parameter `table`. */
     public const USERINFO_TABLE = 'USERINFO';
 
+    /** Nama tabel OPERLOG yang pada beberapa firmware membawa baris `USER ...`. */
+    public const OPERLOG_TABLE = 'OPERLOG';
+
     /** Batas ukuran body request ADMS, dalam byte (2 MB). */
     public const MAX_BODY_BYTES = 2_097_152;
 }

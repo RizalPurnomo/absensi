@@ -44,7 +44,7 @@ final class AttendanceReportController extends BaseController
             $this->getString('period_start'),
             $this->getString('period_end'),
             $departmentId,
-            $this->getInt('employee'),
+            $this->selectedEmployeeIds(),
             $this->getString('status'),
             $page,
             $perPage,
@@ -62,7 +62,7 @@ final class AttendanceReportController extends BaseController
             'periodInvalid'  => $result['periodInvalid'],
             'departmentId'   => $result['departmentId'],
             'departmentName' => $result['departmentName'],
-            'employeeId'     => $result['employeeId'],
+            'employeeIds'    => $result['employeeIds'],
             'status'         => $result['status'],
             'departments'    => $isSupervisor ? [] : $result['departments'],
             'employees'      => $result['employees'],
@@ -89,10 +89,36 @@ final class AttendanceReportController extends BaseController
             $this->getString('period_start'),
             $this->getString('period_end'),
             $departmentId,
-            $this->getInt('employee'),
+            $this->selectedEmployeeIds(),
             $this->getString('status'),
             $this->now(),
         ));
+    }
+
+    /**
+     * Membaca daftar ID pegawai terpilih dari `employees[]` atau fallback `employee`.
+     *
+     * @return list<int> daftar ID pegawai positif yang dipilih
+     */
+    private function selectedEmployeeIds(): array
+    {
+        $employees = $this->request->getGet('employees');
+
+        if (is_array($employees)) {
+            $ids = [];
+
+            foreach ($employees as $item) {
+                if (is_string($item) && ctype_digit($item) && (int) $item > 0) {
+                    $ids[] = (int) $item;
+                }
+            }
+
+            return array_values(array_unique($ids));
+        }
+
+        $single = $this->getInt('employee');
+
+        return $single !== null && $single > 0 ? [$single] : [];
     }
 
     /**

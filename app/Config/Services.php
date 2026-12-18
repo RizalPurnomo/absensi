@@ -247,6 +247,7 @@ class Services extends BaseService
         return new RawReportService(
             new RawLogRepository($connection),
             new DeviceRepository($connection),
+            new DeviceUserRepository($connection),
         );
     }
 

@@ -57,7 +57,7 @@ final class AttendanceReportRepository
      * @param string      $start        tanggal awal periode `Y-m-d`
      * @param string      $end          tanggal akhir periode `Y-m-d`
      * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param list<int>   $employeeIds  daftar ID pegawai, atau kosong untuk semua
      * @param string|null $status       status kehadiran, atau null untuk semua
      *
      * @return int jumlah baris yang cocok
@@ -66,13 +66,13 @@ final class AttendanceReportRepository
         string $start,
         string $end,
         ?int $departmentId,
-        ?int $employeeId,
+        array $employeeIds,
         ?string $status,
     ): int {
         $builder = $this->baseQuery()
             ->select('a.id');
 
-        $this->applyFilters($builder, $start, $end, $departmentId, $employeeId, $status);
+        $this->applyFilters($builder, $start, $end, $departmentId, $employeeIds, $status);
 
         return $builder->countAllResults();
     }
@@ -83,7 +83,7 @@ final class AttendanceReportRepository
      * @param string      $start        tanggal awal periode `Y-m-d`
      * @param string      $end          tanggal akhir periode `Y-m-d`
      * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param list<int>   $employeeIds  daftar ID pegawai, atau kosong untuk semua
      * @param string|null $status       status kehadiran, atau null untuk semua
      * @param int         $limit        jumlah baris maksimum
      * @param int         $offset       jumlah baris yang dilewati
@@ -94,7 +94,7 @@ final class AttendanceReportRepository
         string $start,
         string $end,
         ?int $departmentId,
-        ?int $employeeId,
+        array $employeeIds,
         ?string $status,
         int $limit,
         int $offset,
@@ -105,7 +105,7 @@ final class AttendanceReportRepository
             ->join('shifts s', 's.id = a.shift_id', 'left')
             ->join('exception_types et', 'et.id = a.exception_type_id', 'left');
 
-        $this->applyFilters($builder, $start, $end, $departmentId, $employeeId, $status);
+        $this->applyFilters($builder, $start, $end, $departmentId, $employeeIds, $status);
 
         $rows = $builder
             ->orderBy('a.work_date', 'ASC')
@@ -128,7 +128,7 @@ final class AttendanceReportRepository
      * @param string      $start        tanggal awal periode `Y-m-d`
      * @param string      $end          tanggal akhir periode `Y-m-d`
      * @param int|null    $departmentId ID departemen, null untuk semua, atau 0 untuk tidak ada
-     * @param int|null    $employeeId   ID pegawai, atau null untuk semua
+     * @param list<int>   $employeeIds  daftar ID pegawai, atau kosong untuk semua
      * @param string|null $status       status kehadiran, atau null untuk semua
      * @param int         $batchSize    jumlah baris per potongan (minimal 1)
      *
@@ -138,7 +138,7 @@ final class AttendanceReportRepository
         string $start,
         string $end,
         ?int $departmentId,
-        ?int $employeeId,
+        array $employeeIds,
         ?string $status,
         int $batchSize = 1000,
     ): iterable {
@@ -150,7 +150,7 @@ final class AttendanceReportRepository
                 $start,
                 $end,
                 $departmentId,
-                $employeeId,
+                $employeeIds,
                 $status,
                 $batchSize,
                 $offset,
@@ -186,7 +186,7 @@ final class AttendanceReportRepository
      * @param string                                    $start        tanggal awal `Y-m-d`
      * @param string                                    $end          tanggal akhir `Y-m-d`
      * @param int|null                                  $departmentId ID departemen, null untuk semua
-     * @param int|null                                  $employeeId   ID pegawai, atau null
+     * @param list<int>                                 $employeeIds  daftar ID pegawai, atau kosong
      * @param string|null                               $status       status, atau null
      */
     private function applyFilters(
@@ -194,7 +194,7 @@ final class AttendanceReportRepository
         string $start,
         string $end,
         ?int $departmentId,
-        ?int $employeeId,
+        array $employeeIds,
         ?string $status,
     ): void {
         $builder
@@ -205,8 +205,8 @@ final class AttendanceReportRepository
             $builder->where('e.department_id', $departmentId);
         }
 
-        if ($employeeId !== null && $employeeId > 0) {
-            $builder->where('a.employee_id', $employeeId);
+        if ($employeeIds !== []) {
+            $builder->whereIn('a.employee_id', $employeeIds);
         }
 
         if ($status !== null && $status !== '') {

@@ -58,7 +58,20 @@ final class RawDataControllerTest extends CIUnitTestCase
             $this->deviceRow(2, 'DEV002', 'Mesin Lama', 'disabled'),
         ]);
 
+        $this->db->table('device_users')->insert([
+            'device_id'     => 1,
+            'pin'           => '8888',
+            'name'          => 'Nama Dari Mesin',
+            'privilege'     => 0,
+            'employee_id'   => null,
+            'push_status'   => 'none',
+            'first_seen_at' => self::NOW,
+            'last_seen_at'  => self::NOW,
+            'created_at'    => self::NOW,
+        ]);
+
         $this->db->table('raw_logs')->insertBatch([
+            $this->rawRow(1, '1001', '2026-12-10 08:00:00', 1),
             $this->rawRow(1, '1001', '2026-12-11 08:00:00', 1),
             $this->rawRow(2, '2002', '2026-12-11 09:00:00', 2),
             $this->rawRow(1, '9999', '2026-12-11 10:00:00', null),
@@ -121,6 +134,25 @@ final class RawDataControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Filter rentang periode dan multi-pegawai (dari tarikan mesin) mempersempit hasil.
+     */
+    public function testIndexAppliesPeriodRangeAndMultiplePinsFilter(): void
+    {
+        $result = $this->getWithSession(
+            'reports/raw?period_start=2026-12-10&period_end=2026-12-11&pins[]=1001&pins[]=2002',
+            'admin',
+        );
+
+        $result->assertStatus(200);
+        $result->assertSee('Tap periode 10-12-2026 s.d. 11-12-2026');
+        $result->assertSee('3 baris ditemukan');
+        $result->assertSee('Pegawai Satu');
+        $result->assertSee('Pegawai Dua');
+        $result->assertSee('Nama Dari Mesin');
+        $result->assertDontSee('9999');
+    }
+
+    /**
      * Tanggal tidak valid diganti hari ini dan pengguna diberi peringatan.
      */
     public function testInvalidDateFallsBackToTodayWithWarning(): void
@@ -128,7 +160,7 @@ final class RawDataControllerTest extends CIUnitTestCase
         $result = $this->getWithSession('reports/raw?date=2026-02-31', 'hr');
 
         $result->assertStatus(200);
-        $result->assertSee('Format tanggal tidak valid');
+        $result->assertSee('Rentang tanggal tidak valid');
     }
 
     /**

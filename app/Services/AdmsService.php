@@ -154,16 +154,18 @@ final class AdmsService
         string $queryString = '',
         ?DateTimeImmutable $now = null,
     ): AdmsResult {
-        $now              = $now ?? new DateTimeImmutable();
-        $normalizedTable  = strtoupper(trim($table));
-        $isUserInfo       = $normalizedTable === AdmsProtocol::USERINFO_TABLE;
+        $now             = $now ?? new DateTimeImmutable();
+        $normalizedTable = strtoupper(trim($table));
+        $isUserInfo      = $normalizedTable === AdmsProtocol::USERINFO_TABLE;
+        $isOperlogUsers  = $normalizedTable === AdmsProtocol::OPERLOG_TABLE
+            && $this->deviceUsers->hasOperlogUsers($body);
 
         $this->recordRequest(
             $serialNumber,
             self::METHOD_POST,
             self::PATH_CDATA,
             $queryString,
-            $isUserInfo ? null : $body,
+            ($isUserInfo || $isOperlogUsers) ? null : $body,
             $now,
         );
 
@@ -186,8 +188,8 @@ final class AdmsService
             return AdmsResult::ok();
         }
 
-        if ($isUserInfo) {
-            return $this->handleUserInfoPush($deviceId, $serialNumber, $body, $now);
+        if ($isUserInfo || $isOperlogUsers) {
+            return $this->handleUserInfoPush($deviceId, $serialNumber, $body, $now, $isOperlogUsers);
         }
 
         if ($normalizedTable !== AdmsProtocol::ATTLOG_TABLE) {
@@ -216,15 +218,16 @@ final class AdmsService
     }
 
     /**
-     * Menyimpan payload USERINFO lalu mencatat ringkasan tanpa isi baris.
+     * Menyimpan payload USERINFO atau `USER` pada OPERLOG lalu mencatat ringkasan tanpa isi baris.
      *
      * Isi baris tidak pernah dicatat karena dapat memuat password/card. Hanya
      * jumlah diterima, ditolak, baru, dan diperbarui yang masuk log aplikasi.
      *
      * @param int               $deviceId     ID device pengirim
      * @param string            $serialNumber serial number untuk pesan log
-     * @param string            $body         body request USERINFO
+     * @param string            $body         body request USERINFO atau OPERLOG
      * @param DateTimeImmutable $now          waktu penerimaan
+     * @param bool              $fromOperlog  true bila payload berasal dari `table=OPERLOG`
      *
      * @return AdmsResult selalu `OK`
      */
@@ -233,8 +236,9 @@ final class AdmsService
         string $serialNumber,
         string $body,
         DateTimeImmutable $now,
+        bool $fromOperlog = false,
     ): AdmsResult {
-        $result = $this->deviceUsers->ingest($deviceId, $body, $now);
+        $result = $this->deviceUsers->ingest($deviceId, $body, $now, $fromOperlog);
 
         log_message('info', sprintf(
             'ADMS USERINFO SN=%s valid=%d ditolak=%d baru=%d diperbarui=%d',

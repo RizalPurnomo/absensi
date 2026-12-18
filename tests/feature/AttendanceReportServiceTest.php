@@ -159,6 +159,19 @@ final class AttendanceReportServiceTest extends CIUnitTestCase
         );
         self::assertSame(0, $byEmployee['total']);
 
+        $byEmployees = $this->service()->report(
+            '2026-12-01',
+            '2026-12-05',
+            null,
+            [1, 2],
+            'HADIR',
+            1,
+            25,
+            $this->now(),
+        );
+        self::assertSame([1, 2], $byEmployees['employeeIds']);
+        self::assertSame(2, $byEmployees['total']);
+
         $byStatus = $this->service()->report(
             '2026-12-01',
             '2026-12-05',

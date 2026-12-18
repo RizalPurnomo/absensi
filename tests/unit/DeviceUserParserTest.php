@@ -130,6 +130,51 @@ final class DeviceUserParserTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan baris `USER PIN=...` dari payload OPERLOG terurai dan record non-USER diabaikan.
+     */
+    public function testParsesOperlogUserLinesAndIgnoresOtherOperlogRecords(): void
+    {
+        $body = implode("\r\n", [
+            "USER PIN=202309229\tName=BERLIANA KUSUMAWARDANI\tPri=0\tPasswd=1234\tCard=9988\tGrp=1\tTZ=0000000100000000\tVerify=-1",
+            "USER PIN=202309230\tName=WINDI ASTRI RAHAYU\tPri=14\tPasswd=\tCard=",
+            "FP PIN=201701144\tFID=6\tSize=1232\tValid=1\tTMP=AAAA",
+            "USERPIC PIN=555552211\tFileName=555552211.jpg\tSize=100\tContent=BBBB",
+            "OPLOG 0\t1\t2026-12-18 13:26:00\t0\t0\t0\t0",
+            "USER PIN=!\tName=Rusak",
+        ]);
+
+        $parser = new DeviceUserParser();
+
+        self::assertTrue($parser->hasOperlogUsers($body));
+        self::assertFalse($parser->hasOperlogUsers("OPERLOG 1\n"));
+        self::assertFalse($parser->hasOperlogUsers("FP PIN=1001\tFID=0\tTMP=AAA\n"));
+
+        $result = $parser->parseOperlog($body);
+
+        self::assertCount(2, $result->records);
+        self::assertSame('202309229', $result->records[0]->pin);
+        self::assertSame('BERLIANA KUSUMAWARDANI', $result->records[0]->name);
+        self::assertSame(0, $result->records[0]->privilege);
+        self::assertSame('202309230', $result->records[1]->pin);
+        self::assertSame('WINDI ASTRI RAHAYU', $result->records[1]->name);
+        self::assertSame(14, $result->records[1]->privilege);
+        self::assertSame(["USER PIN=!\tName=Rusak"], $result->rejectedLines);
+    }
+
+    /**
+     * Memastikan baris posisional dengan PIN "USER" tidak rusak oleh penghapusan prefiks.
+     */
+    public function testKeepsPositionalUserWhenPinEqualsUser(): void
+    {
+        $result = (new DeviceUserParser())->parse("USER\tBudi\t0");
+
+        self::assertCount(1, $result->records);
+        self::assertSame('USER', $result->records[0]->pin);
+        self::assertSame('Budi', $result->records[0]->name);
+        self::assertSame(0, $result->records[0]->privilege);
+    }
+
+    /**
      * Mengurai fixture USERINFO dari folder `tests/_support/adms`.
      *
      * @param string $name nama file fixture
