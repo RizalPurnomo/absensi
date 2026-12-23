@@ -5,6 +5,8 @@ ADMS, header keamanan, serta prosedur deploy, cron, backup, dan restore.
 Target server: Ubuntu 24.04 + Apache + PHP 8.2+ + MySQL 8.
 
 ---
+# Start aplikasi supaya bisa diakses komp lain
+php spark serve --host 0.0.0.0 --port 9999
 
 ## 1. Checklist keamanan (AGENTS §1.6)
 
