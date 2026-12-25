@@ -251,10 +251,6 @@ final class RawReportService
         $map = [];
 
         foreach ($raw as $item) {
-            if (! is_string($item)) {
-                continue;
-            }
-
             $trimmed = trim($item);
 
             if ($trimmed !== '') {

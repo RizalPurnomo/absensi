@@ -188,7 +188,10 @@ final class AttendanceReportControllerTest extends CIUnitTestCase
         $onlySecond->assertStatus(200);
         $onlySecond->assertSee('1 baris ditemukan');
         $onlySecond->assertSee('Budi Santoso');
-        $onlySecond->assertDontSee('Andi Pratama');
+
+        // Nama tidak boleh muncul sebagai baris tabel; dropdown filter memang memuat opsi pegawai.
+        $body = (string) $onlySecond->response()->getBody();
+        self::assertStringNotContainsString('<td>Andi Pratama</td>', $body);
     }
 
     /**

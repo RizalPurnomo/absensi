@@ -225,7 +225,7 @@ final class AttendanceReportService
         $ids = [];
 
         foreach ($employeeFilter as $item) {
-            $id = is_int($item) ? $item : (is_string($item) && ctype_digit($item) ? (int) $item : 0);
+            $id = is_int($item) ? $item : (ctype_digit($item) ? (int) $item : 0);
 
             if ($id > 0) {
                 $ids[$id] = true;

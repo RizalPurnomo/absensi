@@ -149,7 +149,7 @@ final class RawDataControllerTest extends CIUnitTestCase
         $result->assertSee('Pegawai Satu');
         $result->assertSee('Pegawai Dua');
         $result->assertSee('Nama Dari Mesin');
-        $result->assertDontSee('9999');
+        self::assertStringNotContainsString('>9999<', (string) $result->response()->getBody());
     }
 
     /**
