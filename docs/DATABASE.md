@@ -140,6 +140,8 @@ CREATE TABLE shifts (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   code VARCHAR(20) NOT NULL,
   name VARCHAR(100) NOT NULL,
+  color VARCHAR(7) NULL DEFAULT '#0d6efd', -- warna penanda grid jadwal (#RRGGBB)
+  default_days VARCHAR(7) NULL,            -- digit ISO-8601 terurut unik, mis. 12345 = Sen–Jum
   start_time TIME NOT NULL,
   end_time TIME NOT NULL,
   is_overnight TINYINT(1) NOT NULL DEFAULT 0,  -- 1 bila jam pulang jatuh di hari berikutnya

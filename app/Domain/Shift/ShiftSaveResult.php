@@ -40,4 +40,13 @@ enum ShiftSaveResult
 
     /** Nilai menit negatif, bukan angka, atau melebihi batas kolom. */
     case InvalidNumber;
+
+    /** Warna tidak berformat `#RRGGBB`. */
+    case InvalidColor;
+
+    /** Hari default memuat nilai di luar 1–7 (Senin–Minggu). */
+    case InvalidDefaultDay;
+
+    /** Hari default sudah dipakai shift aktif lain. */
+    case DuplicateDefaultDay;
 }

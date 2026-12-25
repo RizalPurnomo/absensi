@@ -31,6 +31,7 @@ final class ShiftController extends BaseController
     private const RULES = [
         'code'                      => 'required|max_length[20]|regex_match[/^[A-Za-z0-9_.-]+$/]',
         'name'                      => 'required|max_length[100]',
+        'color'                     => 'permit_empty|max_length[7]',
         'start_time'                => 'required|regex_match[/^\d{2}:\d{2}$/]',
         'end_time'                  => 'required|regex_match[/^\d{2}:\d{2}$/]',
         'is_overnight'              => 'required|in_list[0,1]',
@@ -241,6 +242,12 @@ final class ShiftController extends BaseController
             throw PageNotFoundException::forPageNotFound('Shift tidak ditemukan.');
         }
 
+        if ($result === ShiftStatusResult::DefaultDayConflict) {
+            return redirect()
+                ->to(site_url('shifts'))
+                ->with('error', 'Shift tidak dapat diaktifkan karena hari default-nya sudah dipakai shift aktif lain. Ubah hari default terlebih dahulu.');
+        }
+
         return redirect()
             ->to(site_url('shifts'))
             ->with('success', $isActive ? 'Shift berhasil diaktifkan.' : 'Shift berhasil dinonaktifkan.');
@@ -271,9 +278,13 @@ final class ShiftController extends BaseController
      */
     private function formInput(): array
     {
+        $defaultDays = $this->request->getPost('default_days');
+
         return [
             'code'                      => (string) $this->request->getPost('code'),
             'name'                      => (string) $this->request->getPost('name'),
+            'color'                     => (string) $this->request->getPost('color'),
+            'default_days'              => is_array($defaultDays) ? array_values($defaultDays) : [],
             'start_time'                => (string) $this->request->getPost('start_time'),
             'end_time'                  => (string) $this->request->getPost('end_time'),
             'is_overnight'              => (string) $this->request->getPost('is_overnight'),
@@ -327,8 +338,11 @@ final class ShiftController extends BaseController
             ShiftSaveResult::InvalidTime     => 'Jam masuk dan jam pulang wajib berformat HH:MM dan tidak boleh sama.',
             ShiftSaveResult::InvalidOvernight => 'Jam pulang lebih kecil dari jam masuk hanya sah untuk shift lintas hari, dan shift lintas hari wajib memiliki jam pulang lebih kecil dari jam masuk.',
             ShiftSaveResult::InvalidBreak    => 'Istirahat harus berada di dalam rentang shift dan memiliki jam mulai bila durasinya lebih dari nol.',
-            ShiftSaveResult::InvalidNumber   => 'Nilai menit harus berupa bilangan bulat antara 0 dan 65535.',
-            default                          => 'Shift gagal disimpan.',
+            ShiftSaveResult::InvalidNumber        => 'Nilai menit harus berupa bilangan bulat antara 0 dan 65535.',
+            ShiftSaveResult::InvalidColor          => 'Warna harus berformat #RRGGBB (enam digit heksadesimal).',
+            ShiftSaveResult::InvalidDefaultDay     => 'Hari default hanya boleh dipilih dari Senin sampai Minggu.',
+            ShiftSaveResult::DuplicateDefaultDay   => 'Salah satu hari default sudah dipakai shift aktif lain. Satu hari hanya boleh menjadi default satu shift aktif.',
+            default                                => 'Shift gagal disimpan.',
         };
     }
 

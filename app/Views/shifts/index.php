@@ -3,12 +3,12 @@
 /**
  * Halaman daftar shift kerja.
  *
- * Menampilkan pencarian, filter status, tabel shift beserta jam, lintas hari,
- * istirahat, dan toleransi, serta aksi ubah/aktifkan/hapus. Seluruh nilai dari
- * database di-escape oleh komponen tabel; HTML tombol aksi dibuat di sini
- * karena tepercaya.
+ * Menampilkan pencarian, filter status, tabel shift beserta warna, hari
+ * default, jam, lintas hari, istirahat, dan toleransi, serta aksi
+ * ubah/aktifkan/hapus. Seluruh nilai dari database di-escape oleh komponen
+ * tabel; HTML tombol aksi dibuat di sini karena tepercaya.
  *
- * Aturan bisnis: docs/PRD.md FR-MD-4 dan docs/UI_REPORTS.md bagian 7.1.
+ * Aturan bisnis: docs/PRD.md FR-MD-4, docs/UI_REPORTS.md bagian 7.1, dan T-038.
  *
  * @var list<array<string, mixed>> $items  baris shift dari service
  * @var int                        $total  jumlah shift yang cocok filter
@@ -23,14 +23,27 @@ $status = $status ?? '';
 
 $statusLabels = ['active' => 'Aktif', 'inactive' => 'Nonaktif'];
 $statusClass  = ['active' => 'success', 'inactive' => 'secondary'];
+$dayLabels    = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
 
 $rows = array_map(
-    static function (array $shift) use ($statusLabels, $statusClass): array {
+    static function (array $shift) use ($statusLabels, $statusClass, $dayLabels): array {
         $id         = (int) ($shift['id'] ?? 0);
         $code       = (string) ($shift['code'] ?? '');
         $isActive   = (int) ($shift['is_active'] ?? 0) === 1;
         $isOvernight = (int) ($shift['is_overnight'] ?? 0) === 1;
         $statusKey  = $isActive ? 'active' : 'inactive';
+
+        $color     = (string) ($shift['color'] ?? '#0d6efd');
+        $colorHtml = '<span class="d-inline-block rounded border align-middle" style="width:1.25rem;height:1.25rem;background-color:'
+            . esc($color, 'attr') . '"></span> <span class="font-monospace small">'
+            . esc($color) . '</span>';
+
+        $dayDigits   = (string) ($shift['default_days'] ?? '');
+        $dayNames    = array_map(
+            static fn (string $digit): string => $dayLabels[(int) $digit] ?? '',
+            $dayDigits === '' ? [] : str_split($dayDigits),
+        );
+        $defaultDays = $dayNames === [] ? '-' : implode(', ', $dayNames);
 
         $timeHtml = '<span class="font-monospace">'
             . esc(format_time(is_string($shift['start_time'] ?? null) ? $shift['start_time'] : null))
@@ -81,6 +94,8 @@ $rows = array_map(
         return [
             ['text' => $code, 'class' => 'font-monospace fw-semibold'],
             (string) ($shift['name'] ?? ''),
+            ['html' => $colorHtml],
+            $defaultDays,
             ['html' => $timeHtml],
             $breakText,
             ['text' => $toleranceText, 'class' => 'small text-body-secondary'],
@@ -137,7 +152,7 @@ $rows = array_map(
     </div>
     <div class="card-body p-0">
         <?= view('components/table', [
-            'headers'      => ['Kode', 'Nama', 'Jam', 'Istirahat', 'Toleransi', 'Status', 'Aksi'],
+            'headers'      => ['Kode', 'Nama', 'Warna', 'Hari default', 'Jam', 'Istirahat', 'Toleransi', 'Status', 'Aksi'],
             'rows'         => $rows,
             'emptyMessage' => 'Tidak ada shift yang cocok dengan filter.',
         ]) ?>

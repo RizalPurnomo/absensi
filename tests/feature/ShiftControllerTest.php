@@ -69,6 +69,8 @@ final class ShiftControllerTest extends CIUnitTestCase
                 'break_start'        => '12:00:00',
                 'break_duration_min' => 60,
                 'late_tolerance_min' => 10,
+                'color'              => '#0d6efd',
+                'default_days'       => '1',
                 'is_active'          => 1,
                 'created_at'         => self::NOW,
             ],
@@ -82,6 +84,8 @@ final class ShiftControllerTest extends CIUnitTestCase
                 'break_start'        => '02:00:00',
                 'break_duration_min' => 30,
                 'late_tolerance_min' => 0,
+                'color'              => '#6610f2',
+                'default_days'       => '67',
                 'is_active'          => 1,
                 'created_at'         => self::NOW,
             ],
@@ -95,6 +99,8 @@ final class ShiftControllerTest extends CIUnitTestCase
                 'break_start'        => null,
                 'break_duration_min' => 0,
                 'late_tolerance_min' => 0,
+                'color'              => '#6c757d',
+                'default_days'       => '12345',
                 'is_active'          => 0,
                 'created_at'         => self::NOW,
             ],
@@ -108,6 +114,8 @@ final class ShiftControllerTest extends CIUnitTestCase
                 'break_start'        => null,
                 'break_duration_min' => 0,
                 'late_tolerance_min' => 0,
+                'color'              => '#0d6efd',
+                'default_days'       => '',
                 'is_active'          => 1,
                 'created_at'         => self::NOW,
             ],
@@ -121,6 +129,8 @@ final class ShiftControllerTest extends CIUnitTestCase
                 'break_start'        => null,
                 'break_duration_min' => 0,
                 'late_tolerance_min' => 0,
+                'color'              => '#0d6efd',
+                'default_days'       => '',
                 'is_active'          => 1,
                 'created_at'         => self::NOW,
             ],
@@ -607,11 +617,202 @@ final class ShiftControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Memastikan form tambah menampilkan warna dan pilihan hari default.
+     */
+    public function testFormShowsColorPickerAndDefaultDayCheckboxes(): void
+    {
+        $result = $this->getWithSession('shifts/1/edit', 'admin');
+
+        $result->assertStatus(200);
+        $result->assertSee('name="color"');
+        $result->assertSee('value="#0d6efd"');
+        $result->assertSee('name="default_days[]"');
+        $result->assertSee('Sen');
+        $result->assertSee('Min');
+    }
+
+    /**
+     * Memastikan daftar menampilkan swatch warna dan label hari default.
+     */
+    public function testIndexShowsColorAndDefaultDays(): void
+    {
+        $result = $this->getWithSession('shifts', 'admin');
+
+        $result->assertStatus(200);
+        $result->assertSee('Warna');
+        $result->assertSee('Hari default');
+        $result->assertSee('#0d6efd');
+        $result->assertSee('Sen');
+        $result->assertSee('Sab, Min');
+    }
+
+    /**
+     * Memastikan warna dan hari default tersimpan terurut serta tampil di form.
+     */
+    public function testCreateStoresColorAndDefaultDays(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'code'         => 'SORE',
+            'name'         => 'Shift Sore',
+            'start_time'   => '14:00',
+            'end_time'     => '22:00',
+            'break_start'  => '18:00',
+            'is_active'    => '0',
+            'color'        => '#FF5733',
+            'default_days' => ['5', '3', '4', '3'],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('shifts')->where('code', 'SORE')->get()->getRowArray();
+        self::assertIsArray($row);
+        self::assertSame('#ff5733', $row['color']);
+        self::assertSame('345', $row['default_days']);
+
+        $form = $this->getWithSession('shifts/' . $row['id'] . '/edit', 'admin');
+        $form->assertSee('value="#ff5733"');
+    }
+
+    /**
+     * Memastikan warna kosong mendapat warna bawaan dan hari default boleh kosong.
+     */
+    public function testCreateUsesDefaultColorWhenEmpty(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'color'        => '',
+            'default_days' => [],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('shifts')->where('code', 'BARU')->get()->getRowArray();
+        self::assertIsArray($row);
+        self::assertSame('#0d6efd', $row['color']);
+        self::assertSame('', $row['default_days']);
+    }
+
+    /**
+     * Memastikan format warna selain #RRGGBB ditolak.
+     */
+    public function testCreateRejectsInvalidColor(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'color' => 'merah',
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts/new');
+        $result->assertSessionHas('error');
+        self::assertSame(0, $this->db->table('shifts')->where('code', 'BARU')->countAllResults());
+    }
+
+    /**
+     * Memastikan nomor hari di luar 1–7 ditolak.
+     */
+    public function testCreateRejectsInvalidDefaultDay(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'default_days' => ['8'],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts/new');
+        $result->assertSessionHas('error');
+        self::assertSame(0, $this->db->table('shifts')->where('code', 'BARU')->countAllResults());
+    }
+
+    /**
+     * Memastikan hari default yang sudah dipakai shift aktif lain ditolak.
+     */
+    public function testCreateRejectsDuplicateDefaultDayWithActiveShift(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'default_days' => ['1'],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts/new');
+        $result->assertSessionHas('error');
+        self::assertSame(0, $this->db->table('shifts')->where('code', 'BARU')->countAllResults());
+    }
+
+    /**
+     * Memastikan shift nonaktif tidak menghalangi hari default shift aktif baru.
+     */
+    public function testCreateAllowsDefaultDayUsedByInactiveShift(): void
+    {
+        $result = $this->postWithCsrf('shifts', $this->validPayload([
+            'code'         => 'SORE',
+            'name'         => 'Shift Sore',
+            'start_time'   => '14:00',
+            'end_time'     => '22:00',
+            'break_start'  => '18:00',
+            'default_days' => ['3'],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts');
+        $result->assertSessionHas('success');
+
+        $row = $this->db->table('shifts')->where('code', 'SORE')->get()->getRowArray();
+        self::assertIsArray($row);
+        self::assertSame('3', $row['default_days']);
+    }
+
+    /**
+     * Memastikan perubahan hari default yang bentrok dengan shift aktif ditolak.
+     */
+    public function testUpdateRejectsDuplicateDefaultDay(): void
+    {
+        $result = $this->postWithCsrf('shifts/2', $this->validPayload([
+            'code'         => 'MALAM',
+            'name'         => 'Shift Malam',
+            'start_time'   => '22:00',
+            'end_time'     => '06:00',
+            'is_overnight' => '1',
+            'break_start'  => '02:00',
+            'break_duration_min' => '30',
+            'default_days' => ['1', '6'],
+        ]), $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts/2/edit');
+        $result->assertSessionHas('error');
+        self::assertSame('67', $this->db->table('shifts')->where('id', 2)->get()->getRowArray()['default_days']);
+    }
+
+    /**
+     * Memastikan mengaktifkan shift dengan hari default bentrok ditolak.
+     */
+    public function testActivateRejectsDefaultDayConflict(): void
+    {
+        $result = $this->postWithCsrf('shifts/3/activate', [], $this->authSession('admin'));
+
+        $result->assertRedirectTo('/shifts');
+        $result->assertSessionHas('error');
+        self::assertSame(0, (int) $this->db->table('shifts')->where('id', 3)->get()->getRowArray()['is_active']);
+    }
+
+    /**
+     * Memastikan warna dan hari default ikut tercatat di audit log.
+     */
+    public function testColorAndDefaultDaysAreAudited(): void
+    {
+        $this->postWithCsrf('shifts', $this->validPayload([
+            'color'        => '#198754',
+            'default_days' => ['3'],
+        ]), $this->authSession('admin'));
+
+        $row = $this->auditRow('shifts_create');
+        self::assertIsArray($row);
+        $newValues = json_decode((string) $row['new_values'], true);
+        self::assertSame('#198754', $newValues['color'] ?? null);
+        self::assertSame('3', $newValues['default_days'] ?? null);
+    }
+
+    /**
      * Menyusun data form shift yang valid dengan nilai bawaan.
      *
-     * @param array<string, string> $overrides nilai yang diganti
+     * @param array<string, mixed> $overrides nilai yang diganti
      *
-     * @return array<string, string> data form lengkap
+     * @return array<string, mixed> data form lengkap
      */
     private function validPayload(array $overrides = []): array
     {
@@ -652,6 +853,24 @@ final class ShiftControllerTest extends CIUnitTestCase
             static fn (array $row): string => $row['employee_id'] . '|' . $row['work_date'] . '|' . $row['reason'],
             $rows,
         );
+    }
+
+    /**
+     * Mengambil satu baris audit log berdasarkan aksi.
+     *
+     * @param string $action nama aksi audit
+     *
+     * @return array<string, mixed>|null baris audit terakhir, atau null
+     */
+    private function auditRow(string $action): ?array
+    {
+        $row = $this->db->table('audit_logs')
+            ->where('action', $action)
+            ->orderBy('id', 'DESC')
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (array) $row;
     }
 
     /**

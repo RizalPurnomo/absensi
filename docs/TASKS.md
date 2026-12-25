@@ -62,5 +62,7 @@ Kerjakan berurutan. Setiap task berdiri sendiri: baca dokumen acuannya, penuhi a
 ### Fase 8 — Manajemen akun
 
 - [x] **T-036 Halaman Pengguna.** Acuan: PRD §2.3, UI_REPORTS §7.1–§7.2. Route `/users` sudah tercantum di menu tetapi belum punya controller; tambahkan `UserController`, `UserService`, `UserRepository`, form tambah/ubah, daftar pencarian/paginasi, serta aksi aktifkan/nonaktifkan untuk admin. _Acceptance:_ `/users` tidak lagi 404 untuk admin; tamu dialihkan ke login dan role non-admin mendapat 403; password disimpan dengan `password_hash()` dan tidak masuk audit; tes hijau serta `composer test`, `composer analyse`, dan `composer fix` bersih.
+- [x] **T-037 Cheat sheet alur absensi.** Ringkasan satu halaman alur aplikasi dan istilah utama di `docs/CHEAT_SHEET.md`.
+- [x] **T-038 Shift: warna dan hari default.** Acuan: DATABASE, UI_REPORTS §7.2–§7.3, DECISIONS. Tambah kolom `shifts.color` (`#RRGGBB`, bawaan `#0d6efd`) dan `shifts.default_days` (digit ISO-8601 1–7 terurut unik) lewat migration; form color picker dan checkbox Sen–Min; keunikan hari default antar shift aktif; tampil di daftar shift dan audit. _Acceptance:_ warna/hari default tersimpan, format invalid ditolak, bentrok hari default dengan shift aktif ditolak (termasuk saat mengaktifkan), migration naik-turun, tes hijau serta `composer test`, `composer analyse`, dan `composer fix` bersih.
 
 ---

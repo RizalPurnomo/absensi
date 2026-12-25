@@ -6,9 +6,10 @@
  * Nilai input dipertahankan saat validasi gagal melalui helper `old()`. Jam
  * dari database berformat `H:i:s` dinormalisasi menjadi `H:i` agar cocok
  * dengan input bertipe `time`. Checkbox memakai input tersembunyi bernilai 0
- * sehingga status tidak terkirim dianggap nonaktif/tidak lintas hari.
+ * sehingga status tidak terkirim dianggap nonaktif/tidak lintas hari. Warna
+ * memakai color picker dan hari default memakai tujuh checkbox Senin–Minggu.
  *
- * Aturan bisnis: docs/PRD.md FR-MD-4 dan docs/UI_REPORTS.md bagian 7.2.
+ * Aturan bisnis: docs/PRD.md FR-MD-4, docs/UI_REPORTS.md bagian 7.2, dan T-038.
  *
  * @var array<string, mixed>|null $shift  baris shift, atau null untuk tambah
  * @var bool                       $isEdit true bila mengubah shift
@@ -39,8 +40,15 @@ $numberValue = static function (string $field, int $fallback) use ($shift): stri
     return $value === null ? (string) $fallback : (string) (int) $value;
 };
 
+$rawDays       = old('default_days', $shift['default_days'] ?? '');
+$selectedDays  = is_array($rawDays)
+    ? array_map('strval', $rawDays)
+    : ($rawDays === '' || $rawDays === null ? [] : str_split((string) $rawDays));
+$dayLabels     = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
+
 $codeValue         = (string) old('code', $shift['code'] ?? '');
 $nameValue         = (string) old('name', $shift['name'] ?? '');
+$colorValue        = (string) old('color', $shift['color'] ?? '#0d6efd');
 $startValue        = (string) old('start_time', $timeValue('start_time'));
 $endValue          = (string) old('end_time', $timeValue('end_time'));
 $overnightValue    = (string) old('is_overnight', (string) (int) ($shift['is_overnight'] ?? 0));
@@ -98,6 +106,39 @@ $activeValue       = (string) old('is_active', $shift === null ? '1' : (string) 
                                 maxlength="100"
                                 required
                             >
+                        </div>
+
+                        <div class="col-sm-4">
+                            <label class="form-label" for="color">Warna</label>
+                            <input
+                                class="form-control form-control-color w-100"
+                                id="color"
+                                name="color"
+                                type="color"
+                                value="<?= esc($colorValue, 'attr') ?>"
+                                maxlength="7"
+                            >
+                            <div class="form-text">Penanda warna shift pada grid jadwal.</div>
+                        </div>
+
+                        <div class="col-12">
+                            <span class="form-label d-block">Hari default</span>
+                            <div class="d-flex flex-wrap gap-3">
+                                <?php foreach ($dayLabels as $dayNumber => $dayLabel): ?>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="default_day_<?= $dayNumber ?>"
+                                            name="default_days[]"
+                                            type="checkbox"
+                                            value="<?= $dayNumber ?>"
+                                            <?= in_array((string) $dayNumber, $selectedDays, true) ? 'checked' : '' ?>
+                                        >
+                                        <label class="form-check-label" for="default_day_<?= $dayNumber ?>"><?= esc($dayLabel) ?></label>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="form-text">Satu hari hanya boleh menjadi default satu shift aktif; tombol Terapkan Default Hari hanya mengisi sel yang masih kosong.</div>
                         </div>
 
                         <div class="col-sm-4">

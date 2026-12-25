@@ -55,7 +55,7 @@ final class ShiftRepository
     {
         $builder = $this->db->table('shifts')
             ->select(
-                'id, code, name, start_time, end_time, is_overnight, '
+                'id, code, name, color, default_days, start_time, end_time, is_overnight, '
                 . 'checkin_open_before_min, checkout_close_after_min, '
                 . 'late_tolerance_min, early_leave_tolerance_min, '
                 . 'break_start, break_duration_min, min_work_min, '
@@ -85,7 +85,7 @@ final class ShiftRepository
     {
         $row = $this->db->table('shifts')
             ->select(
-                'id, code, name, start_time, end_time, is_overnight, '
+                'id, code, name, color, default_days, start_time, end_time, is_overnight, '
                 . 'checkin_open_before_min, checkout_close_after_min, '
                 . 'late_tolerance_min, early_leave_tolerance_min, '
                 . 'break_start, break_duration_min, min_work_min, '
@@ -96,6 +96,36 @@ final class ShiftRepository
             ->getRowArray();
 
         return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Mengambil hari default dari seluruh shift aktif untuk pemeriksaan bentrok.
+     *
+     * @param int|null $excludeId ID shift yang sedang diubah, atau null
+     *
+     * @return list<array{id: int, default_days: string}> hari default shift aktif
+     */
+    public function findActiveDefaultDays(?int $excludeId = null): array
+    {
+        $builder = $this->db->table('shifts')
+            ->select('id, default_days')
+            ->where('is_active', 1)
+            ->where('default_days IS NOT NULL')
+            ->where('default_days !=', '');
+
+        if ($excludeId !== null) {
+            $builder->where('id !=', $excludeId);
+        }
+
+        $rows = $builder->get()->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'id'           => (int) $row['id'],
+                'default_days' => (string) $row['default_days'],
+            ],
+            $rows,
+        );
     }
 
     /**

@@ -19,4 +19,7 @@ enum ShiftStatusResult
 
     /** Shift tidak ditemukan. */
     case NotFound;
+
+    /** Pengaktifan ditolak karena hari default bentrok dengan shift aktif lain. */
+    case DefaultDayConflict;
 }

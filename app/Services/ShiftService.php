@@ -41,6 +41,12 @@ final class ShiftService
     /** Pola kode shift yang aman dipakai pada antarmuka dan ekspor. */
     private const CODE_PATTERN = '/^[A-Za-z0-9_.-]+$/';
 
+    /** Warna bawaan shift bila pengguna tidak memilih warna. */
+    private const DEFAULT_COLOR = '#0d6efd';
+
+    /** Pola warna hex enam digit yang disimpan pada `shifts.color`. */
+    private const COLOR_PATTERN = '/^#[0-9a-fA-F]{6}$/';
+
     /** Batas atas kolom SMALLINT UNSIGNED untuk seluruh nilai menit. */
     private const MAX_MINUTES = 65535;
 
@@ -51,6 +57,8 @@ final class ShiftService
     private const AUDIT_FIELDS = [
         'code',
         'name',
+        'color',
+        'default_days',
         'start_time',
         'end_time',
         'is_overnight',
@@ -201,6 +209,10 @@ final class ShiftService
             return ShiftStatusResult::NotFound;
         }
 
+        if ($isActive && $this->hasDefaultDayConflict((string) ($existing['default_days'] ?? ''), $id)) {
+            return ShiftStatusResult::DefaultDayConflict;
+        }
+
         $this->repository->setActive($id, $isActive, $now->format(self::DATETIME_FORMAT));
         $this->audit->updated(
             'shifts',
@@ -289,6 +301,22 @@ final class ShiftService
             return ShiftSaveResult::DuplicateCode;
         }
 
+        $color = $this->normalizeColor($input['color'] ?? null);
+
+        if ($color === false) {
+            return ShiftSaveResult::InvalidColor;
+        }
+
+        $defaultDays = $this->normalizeDefaultDays($input['default_days'] ?? null);
+
+        if ($defaultDays === false) {
+            return ShiftSaveResult::InvalidDefaultDay;
+        }
+
+        if ($isActive && $this->hasDefaultDayConflict($defaultDays, $id)) {
+            return ShiftSaveResult::DuplicateDefaultDay;
+        }
+
         $startTime = $this->parseTime($input['start_time'] ?? null);
         $endTime   = $this->parseTime($input['end_time'] ?? null);
 
@@ -319,6 +347,8 @@ final class ShiftService
         $data = [
             'code'                      => $code,
             'name'                      => $name,
+            'color'                     => $color,
+            'default_days'              => $defaultDays,
             'start_time'                => $startTime,
             'end_time'                  => $endTime,
             'is_overnight'              => $isOvernight ? 1 : 0,
@@ -514,6 +544,87 @@ final class ShiftService
         $parts = explode(':', $time);
 
         return (int) $parts[0] * 60 + (int) ($parts[1] ?? 0);
+    }
+
+    /**
+     * Menormalkan warna shift menjadi hex enam digit huruf kecil.
+     *
+     * Aturan bisnis: T-038 (warna opsional, bawaan `#0d6efd`).
+     *
+     * @param mixed $value nilai input warna, atau null/kosong untuk bawaan
+     *
+     * @return string|false warna `#RRGGBB`, atau false bila format tidak sah
+     *
+     * Contoh: `#FF5733` => `#ff5733`; `''` => `#0d6efd`; `merah` => false.
+     */
+    private function normalizeColor(mixed $value): string|false
+    {
+        $text = trim((string) $value);
+
+        if ($text === '') {
+            return self::DEFAULT_COLOR;
+        }
+
+        return preg_match(self::COLOR_PATTERN, $text) === 1 ? strtolower($text) : false;
+    }
+
+    /**
+     * Menormalkan hari default menjadi digit ISO-8601 terurut tanpa duplikat.
+     *
+     * Aturan bisnis: T-038 (1 = Senin sampai 7 = Minggu).
+     *
+     * @param mixed $value daftar hari dari checkbox atau string digit
+     *
+     * @return string|false digit hari terurut, atau false bila ada nilai di luar 1–7
+     *
+     * Contoh: `['5', '1', '3', '1']` => `'135'`; `['8']` => false.
+     */
+    private function normalizeDefaultDays(mixed $value): string|false
+    {
+        $text  = is_array($value) ? '' : trim((string) $value);
+        $items = is_array($value) ? $value : ($text === '' ? [] : str_split($text));
+        $days  = [];
+
+        foreach ($items as $item) {
+            $day = trim((string) $item);
+
+            if (! ctype_digit($day) || (int) $day < 1 || (int) $day > 7) {
+                return false;
+            }
+
+            $days[(int) $day] = true;
+        }
+
+        ksort($days);
+
+        return implode('', array_map(static fn (int $day): string => (string) $day, array_keys($days)));
+    }
+
+    /**
+     * Memeriksa apakah hari default bentrok dengan shift aktif lain.
+     *
+     * Aturan bisnis: T-038 (satu hari hanya boleh menjadi default satu shift aktif).
+     *
+     * @param string   $defaultDays digit hari yang akan disimpan
+     * @param int|null $excludeId   ID shift yang sedang diubah, atau null untuk baru
+     *
+     * @return bool true bila ada hari yang sudah dipakai shift aktif lain
+     */
+    private function hasDefaultDayConflict(string $defaultDays, ?int $excludeId): bool
+    {
+        if ($defaultDays === '') {
+            return false;
+        }
+
+        $days = str_split($defaultDays);
+
+        foreach ($this->repository->findActiveDefaultDays($excludeId) as $shift) {
+            if (array_intersect($days, str_split($shift['default_days'])) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
