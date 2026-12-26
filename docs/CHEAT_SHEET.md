@@ -36,14 +36,14 @@ Supervisor hanya melihat data departemennya sendiri; pembatasan dipaksa di repos
 
 | Aksi | Efek |
 | --- | --- |
-| Klik sel grid | Buka form penugasan: pegawai + tanggal + shift |
-| Pilih rentang / departemen | Penugasan massal, maksimal 366 hari |
-| Centang **override_holiday** | Pegawai tetap dihitung kerja walau tanggal merah |
-| **Generate dari Pola** | Tulis jadwal dari pola mingguan/rotasi dengan `source = pattern` |
-| Menu **Pola jadwal** | Atur aturan, misalnya Senin = Pagi dan Sabtu = OFF |
-| Simpan perubahan sel | Tulis `schedules` + antrean beralasan `schedule` |
+| Pilih kuas shift lalu klik sel | Simpan 1 sel (pegawai x tanggal) via AJAX + antrean `schedule` |
+| Klik sel pada tanggal merah/libur | Minta konfirmasi `override_holiday` (default Batal) |
+| Penugasan massal | Isi rentang/departemen, maksimal 366 hari |
+| Header merah | Sabtu/Minggu atau tanggal libur yang berlaku |
+| Indikator kecil di sel | Hadir/terlambat/pulang cepat/exception dari `attendance_daily` |
+| **Terapkan Default Hari** | Isi massal hanya sel kosong sesuai `default_days` shift (konfirmasi dulu); tanggal libur dilewati |
 
-Penugasan manual (`source = manual`) menang atas pola, sehingga tidak ditimpa Generate.
+Catatan: UI Pola jadwal/Generate disembunyikan (route tetap ada). Penugasan manual (`source = manual`) menang atas pola.
 
 #### 3. Calculate — tombol dan efek
 

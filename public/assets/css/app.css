@@ -70,21 +70,85 @@ body {
     background-color: var(--bs-tertiary-bg);
 }
 
+.schedule-grid .schedule-day-holiday,
+.schedule-grid th.schedule-day-holiday {
+    background-color: #fde8e8;
+}
+
+.schedule-grid .schedule-day-holiday .text-danger {
+    color: #b02a37 !important;
+}
+
 .schedule-grid tbody tr:hover .schedule-employee,
 .schedule-grid tbody tr:hover .schedule-cell {
     background-color: var(--bs-table-hover-bg);
 }
 
-.schedule-cell-link {
-    display: inline-block;
-    text-decoration: none;
+.schedule-cell-btn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1rem;
+    width: 100%;
+    min-width: 2.6rem;
+    padding: 0.15rem;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.schedule-cell-btn:hover .schedule-shift-badge,
+.schedule-cell-btn:focus-visible .schedule-shift-badge {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 1px;
+}
+
+.schedule-cell-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.schedule-cell-readonly {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1rem;
+    width: 100%;
+    min-width: 2.6rem;
+    padding: 0.15rem;
 }
 
 .schedule-override {
-    color: var(--bs-warning);
+    color: #b02a37;
     font-weight: 700;
     margin-left: 0.1rem;
+    line-height: 1;
 }
+
+.shift-brush.active {
+    outline: 2px solid #212529;
+    outline-offset: 2px;
+}
+
+.sched-indicators {
+    display: inline-flex;
+    gap: 0.15rem;
+    line-height: 1;
+    font-size: 0.7rem;
+    margin-top: 0.1rem;
+}
+
+.sched-ind {
+    display: inline-block;
+}
+
+.sched-ind-present { color: #198754; font-weight: 700; }
+.sched-ind-late { color: #fd7e14; }
+.sched-ind-early { color: #0d6efd; }
+.sched-ind-exception { color: #6f42c1; }
+.sched-ind-absent { color: #dc3545; font-weight: 700; }
+.sched-ind-incomplete { color: #dc3545; font-weight: 700; }
+.sched-ind-pending { color: #6c757d; }
 
 .app-multiselect {
     position: relative;

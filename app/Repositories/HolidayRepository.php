@@ -183,6 +183,87 @@ final class HolidayRepository
     }
 
     /**
+     * Mengambil daftar tanggal libur yang berlaku pada rentang.
+     *
+     * Tanggal merah global berlaku untuk semua departemen. Bila `$departmentId`
+     * diisi, libur departemen tersebut juga ikut. Bila null, semua tanggal
+     * libur (global maupun departemen mana pun) dikembalikan agar header grid
+     * dapat menandai tanggal merah saat menampilkan semua departemen.
+     *
+     * Aturan bisnis: docs/BUSINESS_RULES.md bagian 3 butir 2 dan docs/PRD.md FR-MD-3.
+     *
+     * @param string   $startDate    tanggal awal `Y-m-d`
+     * @param string   $endDate      tanggal akhir `Y-m-d`
+     * @param int|null $departmentId ID departemen, atau null untuk semua lingkup
+     *
+     * @return list<string> tanggal `Y-m-d` unik yang memiliki libur berlaku
+     */
+    public function findDatesInRange(string $startDate, string $endDate, ?int $departmentId): array
+    {
+        $builder = $this->db->table('holidays')
+            ->select('holiday_date')
+            ->where('holiday_date >=', $startDate)
+            ->where('holiday_date <=', $endDate);
+
+        if ($departmentId !== null) {
+            $builder->groupStart()
+                ->where('department_id', null)
+                ->orWhere('department_id', $departmentId)
+                ->groupEnd();
+        }
+
+        $rows = $builder
+            ->groupBy('holiday_date')
+            ->orderBy('holiday_date', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $row): string => (string) $row['holiday_date'], $rows);
+    }
+
+    /**
+     * Mengambil peta tanggal libur per lingkup untuk rentang.
+     *
+     * Dipakai grid jadwal agar sel tahu apakah tanggal libur berlaku untuk
+     * departemen pegawai tertentu (global atau departemen sendiri).
+     *
+     * @param string $startDate tanggal awal `Y-m-d`
+     * @param string $endDate   tanggal akhir `Y-m-d`
+     *
+     * @return array{global: list<string>, by_department: array<int, list<string>>}
+     */
+    public function findHolidayScopeMap(string $startDate, string $endDate): array
+    {
+        $rows = $this->db->table('holidays')
+            ->select('holiday_date, department_id')
+            ->where('holiday_date >=', $startDate)
+            ->where('holiday_date <=', $endDate)
+            ->orderBy('holiday_date', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $global = [];
+        $byDept = [];
+
+        foreach ($rows as $row) {
+            $date = (string) $row['holiday_date'];
+            $dept = $row['department_id'];
+
+            if ($dept === null) {
+                $global[$date] = $date;
+                continue;
+            }
+
+            $byDept[(int) $dept][$date] = $date;
+        }
+
+        return [
+            'global'        => array_values($global),
+            'by_department' => array_map(static fn (array $dates): array => array_values($dates), $byDept),
+        ];
+    }
+
+    /**
      * Menyimpan hari libur baru.
      *
      * @param array<string, mixed> $data kolom hari libur yang sudah tervalidasi

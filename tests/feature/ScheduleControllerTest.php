@@ -188,15 +188,16 @@ final class ScheduleControllerTest extends CIUnitTestCase
         $admin->assertSee('Cici Lestari');
         $admin->assertSee('PAGI');
         $admin->assertSee('OFF');
-        $admin->assertSee('Simpan jadwal');
+        $admin->assertSee('Kuas shift');
+        $admin->assertSee('Penugasan massal');
 
         $supervisor = $this->getWithSession('schedules?month=2026-12&department=2', 'supervisor', 1);
 
         $supervisor->assertStatus(200);
         $supervisor->assertSee('Andi Pratama');
         $supervisor->assertDontSee('Cici Lestari');
-        $supervisor->assertSee('Hanya lihat');
-        $supervisor->assertDontSee('Simpan jadwal');
+        $supervisor->assertDontSee('Kuas shift');
+        $supervisor->assertDontSee('Penugasan massal');
     }
 
     /**
@@ -417,6 +418,175 @@ final class ScheduleControllerTest extends CIUnitTestCase
         $result->assertSee('Pegawai Gudang 0');
         $result->assertSee('Pegawai Gudang 199');
         $this->assertLessThan(3.0, $elapsed, 'Grid 200 pegawai x 31 hari harus tampil di bawah 3 detik.');
+    }
+
+    /**
+     * Memastikan klik sel (paint) menyimpan jadwal, menolak supervisor, dan
+     * meminta konfirmasi saat mencat shift non-OFF pada tanggal libur.
+     */
+    public function testPaintSavesCellAndHandlesHolidayConfirmation(): void
+    {
+        $this->db->table('holidays')->insert([
+            'holiday_date'  => '2026-12-25',
+            'name'          => 'Hari Raya',
+            'type'          => 'national',
+            'department_id' => null,
+            'created_at'    => self::NOW,
+        ]);
+
+        $forbidden = $this->postWithCsrf(
+            'schedules/paint',
+            ['employee_id' => '5', 'work_date' => '2026-12-10', 'shift_id' => '1'],
+            $this->authSession('supervisor', 1),
+        );
+        $forbidden->assertStatus(403);
+
+        $saved = $this->postWithCsrf(
+            'schedules/paint',
+            ['employee_id' => '5', 'work_date' => '2026-12-10', 'shift_id' => '1'],
+            $this->authSession('hr'),
+        );
+        $saved->assertStatus(200);
+        $saved->assertJSONFragment(['status' => 'saved']);
+        $row = $this->db->table('schedules')->where('employee_id', 5)->where('work_date', '2026-12-10')->get()->getRowArray();
+        self::assertIsArray($row);
+        $this->assertSame(1, (int) $row['shift_id']);
+        $this->assertSame('manual', (string) $row['source']);
+
+        $confirm = $this->postWithCsrf(
+            'schedules/paint',
+            ['employee_id' => '5', 'work_date' => '2026-12-25', 'shift_id' => '1'],
+            $this->authSession('admin'),
+        );
+        $confirm->assertStatus(200);
+        $confirm->assertJSONFragment(['status' => 'confirm_override']);
+        $this->assertNull($this->schedule(5, '2026-12-25'));
+
+        $confirmed = $this->postWithCsrf(
+            'schedules/paint',
+            ['employee_id' => '5', 'work_date' => '2026-12-25', 'shift_id' => '1', 'confirmed_override' => '1'],
+            $this->authSession('admin'),
+        );
+        $confirmed->assertStatus(200);
+        $confirmed->assertJSONFragment(['status' => 'saved']);
+        $holidayRow = $this->db->table('schedules')->where('employee_id', 5)->where('work_date', '2026-12-25')->get()->getRowArray();
+        self::assertIsArray($holidayRow);
+        $this->assertSame(1, (int) $holidayRow['override_holiday']);
+
+        $queued = $this->queuedRows();
+        $this->assertContains('5|2026-12-10|schedule', $queued);
+        $this->assertContains('5|2026-12-25|schedule', $queued);
+    }
+
+    /**
+     * Memastikan Terapkan Default Hari hanya mengisi sel kosong dan
+     * mengantrekan hanya pasangan yang baru dibuat.
+     */
+    public function testApplyDefaultsFillsOnlyEmptyCellsAndEnqueuesChanges(): void
+    {
+        // Beri hari default Sen-Jum pada shift PAGI (id 1).
+        $this->db->table('shifts')->where('id', 1)->update(['default_days' => '12345', 'updated_at' => self::NOW]);
+
+        $forbidden = $this->postWithCsrf(
+            'schedules/apply-defaults',
+            ['month' => '2026-12'],
+            $this->authSession('supervisor', 1),
+        );
+        $forbidden->assertStatus(403);
+
+        // Isi sebagian sel agar terbukti tidak ditimpa.
+        $this->db->table('schedules')->insert($this->scheduleRow(5, '2026-12-07', 2, 0, 'manual')); // Senin, sudah ada
+        $this->db->table('schedules')->insert($this->scheduleRow(6, '2026-12-05', null, 0, 'manual')); // Sabtu OFF manual, tetap tidak diubah
+
+        $response = $this->postWithCsrf(
+            'schedules/apply-defaults',
+            ['month' => '2026-12', 'department_id' => '1'],
+            $this->authSession('admin'),
+        );
+
+        $response->assertRedirectTo(site_url('schedules?month=2026-12&department=1'));
+
+        // Sel kosong di hari default (Selasa) terisi shift default (PAGI id 1).
+        $tue = $this->schedule(5, '2026-12-08');
+        self::assertIsArray($tue);
+        $this->assertSame(1, (int) $tue['shift_id']);
+        $this->assertSame('manual', (string) $tue['source']);
+
+        // Sel yang sudah berisi tidak berubah.
+        $existing = $this->schedule(5, '2026-12-07');
+        self::assertIsArray($existing);
+        $this->assertSame(2, (int) $existing['shift_id']);
+
+        $offManual = $this->schedule(6, '2026-12-05');
+        self::assertIsArray($offManual);
+        $this->assertNull($offManual['shift_id']);
+
+        // Weekend (Minggu) tanpa default tidak dibuat.
+        $this->assertNull($this->schedule(5, '2026-12-06'));
+
+        $queued = $this->queuedRows();
+        $this->assertContains('5|2026-12-08|schedule', $queued);
+        $this->assertNotContains('5|2026-12-07|schedule', $queued);
+        $this->assertNotContains('6|2026-12-05|schedule', $queued);
+    }
+
+    /**
+     * Memastikan apply default tidak menulis apa pun saat tidak ada default
+     * dan tidak mengisi tanggal libur yang berlaku.
+     */
+    public function testApplyDefaultsSkipsHolidayAndRequiresDefaults(): void
+    {
+        // Tanpa default_days terisi => tidak ada penulisan.
+        $noDefault = $this->postWithCsrf(
+            'schedules/apply-defaults',
+            ['month' => '2026-12', 'department_id' => '1'],
+            $this->authSession('hr'),
+        );
+        $noDefault->assertRedirectTo(site_url('schedules?month=2026-12&department=1'));
+        $this->assertSame([], $this->queuedRows());
+        $this->assertNull($this->schedule(5, '2026-12-07'));
+
+        // Set default Sen-Jum, lalu tandai 2026-12-07 (Senin) sebagai libur global.
+        $this->db->table('shifts')->where('id', 1)->update(['default_days' => '12345', 'updated_at' => self::NOW]);
+        $this->db->table('holidays')->insert([
+            'holiday_date'  => '2026-12-07',
+            'name'          => 'Libur Uji',
+            'type'          => 'national',
+            'department_id' => null,
+            'created_at'    => self::NOW,
+        ]);
+
+        $response = $this->postWithCsrf(
+            'schedules/apply-defaults',
+            ['month' => '2026-12', 'department_id' => '1'],
+            $this->authSession('hr'),
+        );
+        $response->assertRedirectTo(site_url('schedules?month=2026-12&department=1'));
+
+        // Tanggal libur tidak diisi default.
+        $this->assertNull($this->schedule(5, '2026-12-07'));
+        // Hari kerja non-libur tetap diisi.
+        $tue = $this->schedule(5, '2026-12-08');
+        self::assertIsArray($tue);
+        $this->assertSame(1, (int) $tue['shift_id']);
+    }
+
+    /**
+     * Memastikan bulan tidak valid ditolak tanpa menulis jadwal atau antrean.
+     */
+    public function testApplyDefaultsRejectsInvalidMonth(): void
+    {
+        $this->db->table('shifts')->where('id', 1)->update(['default_days' => '12345', 'updated_at' => self::NOW]);
+
+        $response = $this->postWithCsrf(
+            'schedules/apply-defaults',
+            ['month' => '2026-13', 'department_id' => '1'],
+            $this->authSession('admin'),
+        );
+
+        $response->assertRedirectTo(site_url('schedules?month=2026-13&department=1'));
+        $this->assertSame([], $this->queuedRows());
+        $this->assertNull($this->schedule(5, '2026-12-07'));
     }
 
     /**

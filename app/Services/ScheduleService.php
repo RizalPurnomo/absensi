@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Domain\Schedule\ScheduleAssignResult;
+use App\Repositories\AttendanceDailyRepository;
+use App\Repositories\HolidayRepository;
 use App\Repositories\ScheduleRepository;
 use DateTimeImmutable;
 
@@ -54,12 +56,16 @@ final class ScheduleService
     ];
 
     /**
-     * @param ScheduleRepository $repository  akses data jadwal, pegawai, dan shift
-     * @param CalculationService $calculation pengantre hitung ulang kehadiran
+     * @param ScheduleRepository        $repository  akses data jadwal, pegawai, dan shift
+     * @param CalculationService        $calculation pengantre hitung ulang kehadiran
+     * @param HolidayRepository         $holidays    sumber tanggal libur berlaku untuk header grid
+     * @param AttendanceDailyRepository $attendance  sumber indikator kehadiran untuk grid
      */
     public function __construct(
         private readonly ScheduleRepository $repository,
         private readonly CalculationService $calculation,
+        private readonly HolidayRepository $holidays,
+        private readonly AttendanceDailyRepository $attendance,
     ) {
     }
 
@@ -84,6 +90,9 @@ final class ScheduleService
      *     previous_month: string,
      *     next_month: string,
      *     days: list<array{day: int, date: string, weekday: int, weekday_label: string, is_weekend: bool}>,
+     *     holiday_dates: list<string>,
+     *     holiday_scope: array{global: list<string>, by_department: array<int, list<string>>},
+     *     indicators: array<int, array<string, array{status: string, late_minutes: int, early_leave_minutes: int, exception_type_id: ?int}>>,
      *     employees: list<array<string, mixed>>,
      *     departments: list<array<string, mixed>>,
      *     shifts: list<array<string, mixed>>
@@ -108,6 +117,20 @@ final class ScheduleService
             $range['month_start'],
             $range['month_end'],
         );
+        $holidayDates = $this->holidays->findDatesInRange(
+            $range['month_start'],
+            $range['month_end'],
+            $departmentId,
+        );
+        $holidayScope = $this->holidays->findHolidayScopeMap(
+            $range['month_start'],
+            $range['month_end'],
+        );
+        $indicators = $this->attendance->findIndicatorsByRange(
+            $employeeIds,
+            $range['month_start'],
+            $range['month_end'],
+        );
 
         return [
             'month'          => $range['month'],
@@ -116,6 +139,9 @@ final class ScheduleService
             'previous_month' => $range['previous_month'],
             'next_month'     => $range['next_month'],
             'days'           => $range['days'],
+            'holiday_dates'  => $holidayDates,
+            'holiday_scope'  => $holidayScope,
+            'indicators'     => $indicators,
             'employees'      => $this->attachCells($employees, $range['days'], $schedules),
             'departments'    => $this->repository->findDepartmentOptions(),
             'shifts'         => $this->repository->findActiveShiftOptions(),
@@ -152,6 +178,174 @@ final class ScheduleService
     public function shiftOptions(): array
     {
         return $this->repository->findActiveShiftOptions();
+    }
+
+    /**
+     * Menyimpan satu sel jadwal (paint) untuk satu pegawai dan satu tanggal.
+     *
+     * Dipakai endpoint AJAX grid. Hanya sel yang berubah yang ditulis dan
+     * diantrikan. Saat tanggal adalah libur berlaku dan shift non-OFF dipilih,
+     * pemanggil wajib mengirim konfirmasi `override_holiday`; tanpa konfirmasi
+     * method mengembalikan status `confirm_override`.
+     *
+     * Aturan bisnis: docs/PRD.md FR-PRC-1, docs/BUSINESS_RULES.md bagian 3/5.
+     *
+     * @param array<string, mixed> $input data: employee_id, work_date, shift_id, override_holiday, confirmed_override
+     * @param DateTimeImmutable    $now   waktu penyimpanan
+     *
+     * @return array{status: string, message: string, cell?: array<string, mixed>}
+     *     status `saved`, `noop`, `confirm_override`, atau `error`
+     */
+    public function paint(array $input, DateTimeImmutable $now): array
+    {
+        $employeeId = $this->positiveInt($input['employee_id'] ?? null);
+        $workDate   = $this->parseDate($input['work_date'] ?? null);
+
+        if ($employeeId === null || $workDate === false) {
+            return ['status' => 'error', 'message' => 'Pegawai atau tanggal tidak valid.'];
+        }
+
+        $states = $this->repository->findEmployeeStates([$employeeId]);
+        $state  = $states[$employeeId] ?? null;
+
+        if ($state === null || $state['status'] !== 'active') {
+            return ['status' => 'error', 'message' => 'Pegawai tidak ditemukan atau sudah nonaktif.'];
+        }
+
+        $departmentId = (int) $state['department_id'];
+        $shiftId      = $this->parseShiftId($input['shift_id'] ?? null);
+
+        if ($shiftId === false) {
+            return ['status' => 'error', 'message' => 'Shift tidak ditemukan atau sudah nonaktif.'];
+        }
+
+        $isHoliday = $this->holidays->existsForEmployeeOn($workDate, $departmentId);
+        $confirmed = $this->isChecked($input['confirmed_override'] ?? null);
+        $override  = $this->isChecked($input['override_holiday'] ?? null);
+
+        if ($isHoliday && $shiftId !== null && ! $confirmed && ! $override) {
+            return [
+                'status'      => 'confirm_override',
+                'message'     => 'Tanggal ini adalah hari libur. Tetap terapkan shift dan tandai override libur?',
+                'is_holiday'  => true,
+            ];
+        }
+
+        $isOverride = $isHoliday && $shiftId !== null && ($confirmed || $override);
+        $existing   = $this->repository->findScheduleRange([$employeeId], $workDate, $workDate);
+        $current    = $existing[0] ?? null;
+
+        // Sel kosong + kuas OFF = tidak ada perubahan nyata.
+        if ($current === null && $shiftId === null && ! $isOverride) {
+            return [
+                'status'  => 'noop',
+                'message' => 'Jadwal tidak berubah.',
+                'cell'    => $this->cellPayload($employeeId, $workDate, null),
+            ];
+        }
+
+        if (! $this->isChanged($current, $shiftId, $isOverride)) {
+            return [
+                'status'  => 'noop',
+                'message' => 'Jadwal tidak berubah.',
+                'cell'    => $this->cellPayload($employeeId, $workDate, $current),
+            ];
+        }
+
+        $timestamp = $now->format(self::DATETIME_FORMAT);
+        $row       = [
+            'employee_id'      => $employeeId,
+            'work_date'        => $workDate,
+            'shift_id'         => $shiftId,
+            'override_holiday' => $isOverride ? 1 : 0,
+            'source'           => self::SOURCE_MANUAL,
+            'created_at'       => $timestamp,
+            'updated_at'       => $timestamp,
+        ];
+
+        $this->repository->upsertBatch([$row]);
+        $this->calculation->enqueueMany([
+            ['employee_id' => $employeeId, 'work_date' => $workDate],
+        ], CalculationService::REASON_SCHEDULE, $now);
+
+        $shiftCode  = null;
+        $shiftColor = null;
+
+        if ($shiftId !== null) {
+            $shift = $this->findActiveShiftById($shiftId);
+            $shiftCode  = $shift['code'] ?? null;
+            $shiftColor = $shift['color'] ?? null;
+        }
+
+        return [
+            'status'  => 'saved',
+            'message' => 'Jadwal disimpan.',
+            'cell'    => [
+                'employee_id'      => $employeeId,
+                'work_date'        => $workDate,
+                'shift_id'         => $shiftId,
+                'shift_code'       => $shiftCode,
+                'shift_color'      => $shiftColor,
+                'override_holiday' => $isOverride,
+                'source'           => self::SOURCE_MANUAL,
+                'is_holiday'       => $isHoliday,
+            ],
+        ];
+    }
+
+    /**
+     * Mengambil satu shift aktif berdasarkan ID.
+     *
+     * @param int $shiftId ID shift
+     *
+     * @return array<string, mixed>|null baris shift atau null
+     */
+    private function findActiveShiftById(int $shiftId): ?array
+    {
+        foreach ($this->repository->findActiveShiftOptions() as $shift) {
+            if ((int) $shift['id'] === $shiftId) {
+                return $shift;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Menyusun payload sel dari baris jadwal yang sudah ada.
+     *
+     * @param int                       $employeeId ID pegawai
+     * @param string                    $workDate   tanggal `Y-m-d`
+     * @param array<string, mixed>|null $current    baris jadwal atau null
+     *
+     * @return array<string, mixed> payload sel
+     */
+    private function cellPayload(int $employeeId, string $workDate, ?array $current): array
+    {
+        if ($current === null) {
+            return [
+                'employee_id'      => $employeeId,
+                'work_date'        => $workDate,
+                'shift_id'         => null,
+                'shift_code'       => null,
+                'shift_color'      => null,
+                'override_holiday' => false,
+                'source'           => null,
+            ];
+        }
+
+        $shiftId = $current['shift_id'] === null ? null : (int) $current['shift_id'];
+        $shift   = $shiftId !== null ? $this->findActiveShiftById($shiftId) : null;
+
+        return [
+            'employee_id'      => $employeeId,
+            'work_date'        => $workDate,
+            'shift_id'         => $shiftId,
+            'shift_code'       => $current['shift_code'] ?? ($shift['code'] ?? null),
+            'shift_color'      => $shift['color'] ?? null,
+            'override_holiday' => (int) ($current['override_holiday'] ?? 0) === 1,
+            'source'           => (string) ($current['source'] ?? ''),
+        ];
     }
 
     /**
@@ -259,6 +453,170 @@ final class ScheduleService
     }
 
     /**
+     * Menerapkan shift default hari ke sel jadwal yang masih kosong pada satu bulan.
+     *
+     * Hanya sel tanpa baris jadwal yang diisi. Sel yang sudah berisi (termasuk
+     * OFF manual/pola) tidak diubah. Tidak ada penulisan saat halaman dimuat;
+     * method ini hanya dipanggil oleh aksi eksplisit admin/HR.
+     *
+     * Aturan bisnis: docs/PRD.md FR-PRC-1, docs/BUSINESS_RULES.md bagian 5.
+     *
+     * @param int|null          $departmentId ID departemen, atau null untuk semua
+     * @param string            $month        bulan `Y-m`
+     * @param DateTimeImmutable $now          waktu penyimpanan
+     *
+     * @return array{status: string, message: string, inserted: int, enqueued: int}
+     */
+    public function applyDefaults(?int $departmentId, string $month, DateTimeImmutable $now): array
+    {
+        $month = trim($month);
+        $range = $this->resolveMonth($month, $now);
+        // Aksi massal tidak boleh jatuh ke bulan berjalan bila input tidak valid.
+        if ($month === '' || $range['month'] !== $month) {
+            return ['status' => 'error', 'message' => 'Bulan yang diminta tidak valid.', 'inserted' => 0, 'enqueued' => 0];
+        }
+
+        $defaultByWeekday = $this->defaultShiftByWeekday();
+        if ($defaultByWeekday === []) {
+            return ['status' => 'error', 'message' => 'Belum ada shift aktif dengan hari default.', 'inserted' => 0, 'enqueued' => 0];
+        }
+
+        $employees = $this->repository->findEmployeesForGrid(
+            $departmentId,
+            $range['month_start'],
+            $range['month_end'],
+        );
+        $employeeIds = array_map(static fn (array $employee): int => (int) $employee['id'], $employees);
+
+        if ($employeeIds === []) {
+            return ['status' => 'error', 'message' => 'Tidak ada pegawai aktif pada filter ini.', 'inserted' => 0, 'enqueued' => 0];
+        }
+
+        $existing = $this->repository->findScheduleRange($employeeIds, $range['month_start'], $range['month_end']);
+        $existingByKey = [];
+        foreach ($existing as $row) {
+            $existingByKey[$this->pairKey((int) $row['employee_id'], (string) $row['work_date'])] = true;
+        }
+
+        $holidayScope   = $this->holidays->findHolidayScopeMap($range['month_start'], $range['month_end']);
+        $globalHolidays = array_fill_keys($holidayScope['global'], true);
+        $deptHolidays   = [];
+        foreach ($holidayScope['by_department'] as $deptId => $dates) {
+            $deptHolidays[(int) $deptId] = array_fill_keys($dates, true);
+        }
+        $deptByEmployee = [];
+        foreach ($employees as $employee) {
+            $deptByEmployee[(int) $employee['id']] = (int) ($employee['department_id'] ?? 0);
+        }
+
+        $timestamp = $now->format(self::DATETIME_FORMAT);
+        $rows      = [];
+        $pairs     = [];
+
+        foreach ($employeeIds as $employeeId) {
+            $empDeptId = $deptByEmployee[$employeeId] ?? 0;
+
+            foreach ($range['days'] as $day) {
+                $workDate = (string) $day['date'];
+                $weekday  = (int) $day['weekday'];
+
+                if (isset($existingByKey[$this->pairKey($employeeId, $workDate)])) {
+                    continue;
+                }
+
+                $shiftId = $defaultByWeekday[$weekday] ?? null;
+                if ($shiftId === null) {
+                    continue;
+                }
+
+                // Jangan isi default pada tanggal libur berlaku; libur menang
+                // kecuali override eksplisit (BUSINESS_RULES bagian 3 butir 2).
+                $isHoliday = isset($globalHolidays[$workDate]) || isset($deptHolidays[$empDeptId][$workDate]);
+                if ($isHoliday) {
+                    continue;
+                }
+
+                $rows[] = [
+                    'employee_id'      => $employeeId,
+                    'work_date'        => $workDate,
+                    'shift_id'         => $shiftId,
+                    'override_holiday' => 0,
+                    'source'           => self::SOURCE_MANUAL,
+                    'created_at'       => $timestamp,
+                    'updated_at'       => $timestamp,
+                ];
+                $pairs[] = [
+                    'employee_id' => $employeeId,
+                    'work_date'   => $workDate,
+                ];
+            }
+        }
+
+        if ($rows === []) {
+            return [
+                'status'   => 'noop',
+                'message'  => 'Tidak ada sel kosong yang cocok dengan hari default.',
+                'inserted' => 0,
+                'enqueued' => 0,
+            ];
+        }
+
+        $this->repository->upsertBatch($rows);
+        $this->calculation->enqueueMany($pairs, CalculationService::REASON_SCHEDULE, $now);
+
+        return [
+            'status'   => 'saved',
+            'message'  => 'Default hari diterapkan ke ' . count($rows) . ' sel kosong.',
+            'inserted' => count($rows),
+            'enqueued' => count($pairs),
+        ];
+    }
+
+    /**
+     * Menyusun peta hari ISO (1-7) ke ID shift default aktif.
+     *
+     * Jika terjadi konfigurasi bentrok (tidak semestinya setelah T-038), hari
+     * yang bentrok dilewati agar tidak menulis jadwal ambigu.
+     *
+     * @return array<int, int> peta `weekday => shift_id`
+     */
+    private function defaultShiftByWeekday(): array
+    {
+        $map      = [];
+        $conflict = [];
+
+        foreach ($this->repository->findActiveShiftOptions() as $shift) {
+            $days = (string) ($shift['default_days'] ?? '');
+            if ($days === '') {
+                continue;
+            }
+
+            $shiftId = (int) $shift['id'];
+            $length  = strlen($days);
+
+            for ($i = 0; $i < $length; $i++) {
+                $digit = $days[$i];
+                if ($digit < '1' || $digit > '7') {
+                    continue;
+                }
+
+                $weekday = (int) $digit;
+                if (isset($map[$weekday]) && $map[$weekday] !== $shiftId) {
+                    $conflict[$weekday] = true;
+                    unset($map[$weekday]);
+                    continue;
+                }
+
+                if (! isset($conflict[$weekday])) {
+                    $map[$weekday] = $shiftId;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
      * Menulis sel yang berubah dan mengantrekan pasangan pegawai-tanggal.
      *
      * @param list<int>         $employeeIds ID pegawai yang sudah tervalidasi
@@ -360,6 +718,7 @@ final class ScheduleService
             $byEmployee[(int) $row['employee_id']][(string) $row['work_date']] = [
                 'shift_id'         => $row['shift_id'] === null ? null : (int) $row['shift_id'],
                 'shift_code'       => $row['shift_code'] === null ? null : (string) $row['shift_code'],
+                'shift_color'      => $row['shift_color'] === null ? null : (string) $row['shift_color'],
                 'override_holiday' => (int) $row['override_holiday'] === 1,
                 'source'           => (string) $row['source'],
             ];

@@ -74,6 +74,9 @@ final class ScheduleController extends BaseController
             'departmentId'        => $departmentId,
             'departments'         => $grid['departments'],
             'shifts'              => $grid['shifts'],
+            'holidayDates'        => $grid['holiday_dates'],
+            'holidayScope'        => $grid['holiday_scope'],
+            'indicators'          => $grid['indicators'],
             'employeeOptions'     => $canEdit ? Services::scheduleService()->employeeOptions($departmentId) : [],
             'selectedEmployeeIds' => $canEdit && $employeeId > 0 ? [$employeeId] : [],
             'dateFrom'            => $dateFrom,
@@ -81,6 +84,36 @@ final class ScheduleController extends BaseController
             'canEdit'             => $canEdit,
             'isSupervisor'        => $this->isSupervisor(),
         ]);
+    }
+
+    /**
+     * Menyimpan satu sel jadwal dari aksi klik (paint) pada grid.
+     *
+     * Endpoint AJAX untuk admin/HR. Mengembalikan JSON agar grid dapat
+     * memperbarui sel tanpa reload penuh. Supervisor ditolak oleh filter role.
+     *
+     * @return \CodeIgniter\HTTP\ResponseInterface respons JSON hasil penyimpanan
+     */
+    public function paint(): \CodeIgniter\HTTP\ResponseInterface
+    {
+        $payload = [
+            'employee_id'        => (string) $this->request->getPost('employee_id'),
+            'work_date'          => (string) $this->request->getPost('work_date'),
+            'shift_id'           => (string) $this->request->getPost('shift_id'),
+            'override_holiday'   => (string) $this->request->getPost('override_holiday'),
+            'confirmed_override' => (string) $this->request->getPost('confirmed_override'),
+        ];
+
+        $result = Services::scheduleService()->paint($payload, $this->now());
+        $status = $result['status'];
+        $http   = match ($status) {
+            'saved', 'noop', 'confirm_override' => 200,
+            default => 422,
+        };
+
+        return $this->response
+            ->setStatusCode($http)
+            ->setJSON($result + ['csrf_hash' => csrf_hash()]);
     }
 
     /**
@@ -118,6 +151,33 @@ final class ScheduleController extends BaseController
         return redirect()
             ->to($this->gridUrl($month, $departmentId))
             ->with('success', 'Jadwal berhasil disimpan. Hari yang berubah masuk antrian hitung ulang.');
+    }
+
+    /**
+     * Menerapkan shift default hari ke sel kosong pada bulan yang dipilih.
+     *
+     * Hanya admin/HR. Hanya sel kosong yang diisi; sel berisi tidak diubah.
+     * Konfirmasi dilakukan di sisi UI sebelum request dikirim.
+     *
+     * @return RedirectResponse pengalihan kembali ke grid dengan flash hasil
+     */
+    public function applyDefaults(): RedirectResponse
+    {
+        $month        = $this->postedMonth();
+        $departmentId = $this->postedDepartmentId();
+
+        $result = Services::scheduleService()->applyDefaults($departmentId, $month, $this->now());
+        $status = $result['status'];
+
+        if ($status === 'saved') {
+            return $this->backToGrid($month, $departmentId)->with('success', $result['message']);
+        }
+
+        if ($status === 'noop') {
+            return $this->backToGrid($month, $departmentId)->with('warning', $result['message']);
+        }
+
+        return $this->backToGrid($month, $departmentId)->with('error', $result['message']);
     }
 
     /**

@@ -517,6 +517,8 @@ class Services extends BaseService
         return new ScheduleService(
             new ScheduleRepository($connection),
             self::calculationService(),
+            new HolidayRepository($connection),
+            new AttendanceDailyRepository($connection),
         );
     }
 

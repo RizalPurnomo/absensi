@@ -94,6 +94,51 @@ final class AttendanceDailyRepository
     }
 
     /**
+     * Mengambil indikator kehadiran per pegawai-tanggal untuk grid jadwal.
+     *
+     * Hanya mengambil kolom yang dibutuhkan indikator (status, menit terlambat,
+     * menit pulang cepat, tipe exception) agar grid tetap ringan.
+     *
+     * Aturan bisnis: docs/UI_REPORTS.md bagian 7.3 (indikator jadwal).
+     *
+     * @param list<int> $employeeIds ID pegawai yang ditampilkan
+     * @param string    $startDate   tanggal awal `Y-m-d`
+     * @param string    $endDate     tanggal akhir `Y-m-d`
+     *
+     * @return array<int, array<string, array{status: string, late_minutes: int, early_leave_minutes: int, exception_type_id: ?int}>>
+     *     peta `employee_id => work_date => indikator`
+     */
+    public function findIndicatorsByRange(array $employeeIds, string $startDate, string $endDate): array
+    {
+        if ($employeeIds === []) {
+            return [];
+        }
+
+        $rows = $this->db->table('attendance_daily')
+            ->select('employee_id, work_date, status, late_minutes, early_leave_minutes, exception_type_id')
+            ->whereIn('employee_id', $employeeIds)
+            ->where('work_date >=', $startDate)
+            ->where('work_date <=', $endDate)
+            ->get()
+            ->getResultArray();
+
+        $map = [];
+
+        foreach ($rows as $row) {
+            $employeeId = (int) $row['employee_id'];
+            $workDate   = (string) $row['work_date'];
+            $map[$employeeId][$workDate] = [
+                'status'              => (string) $row['status'],
+                'late_minutes'        => (int) ($row['late_minutes'] ?? 0),
+                'early_leave_minutes' => (int) ($row['early_leave_minutes'] ?? 0),
+                'exception_type_id'   => $row['exception_type_id'] === null ? null : (int) $row['exception_type_id'],
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
      * Menyimpan koreksi manual pada satu baris kehadiran.
      *
      * Penanda `is_manual_override` diisi oleh service; repository hanya menulis

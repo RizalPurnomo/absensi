@@ -132,6 +132,8 @@ $routes->group('schedules', ['filter' => ['auth', 'role:admin,hr,supervisor']], 
 
 $routes->group('schedules', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
     $routes->post('/', 'ScheduleController::assign');
+    $routes->post('paint', 'ScheduleController::paint');
+    $routes->post('apply-defaults', 'ScheduleController::applyDefaults');
     $routes->post('generate', 'ScheduleController::generate');
 });
 

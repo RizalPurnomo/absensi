@@ -58,12 +58,12 @@ final class ScheduleRepository
     /**
      * Mengambil shift aktif untuk pilihan pada form penugasan.
      *
-     * @return list<array<string, mixed>> baris `id`, `code`, `name`, `start_time`, `end_time`
+     * @return list<array<string, mixed>> baris `id`, `code`, `name`, `color`, `default_days`, `start_time`, `end_time`
      */
     public function findActiveShiftOptions(): array
     {
         $rows = $this->db->table('shifts')
-            ->select('id, code, name, start_time, end_time, is_overnight')
+            ->select('id, code, name, color, default_days, start_time, end_time, is_overnight')
             ->where('is_active', 1)
             ->orderBy('start_time', 'ASC')
             ->orderBy('code', 'ASC')
@@ -218,7 +218,7 @@ final class ScheduleRepository
         $rows = $this->db->table('schedules s')
             ->select(
                 's.employee_id, s.work_date, s.shift_id, s.override_holiday, '
-                . 's.source, sh.code AS shift_code',
+                . 's.source, sh.code AS shift_code, sh.color AS shift_color',
                 false,
             )
             ->join('shifts sh', 'sh.id = s.shift_id', 'left')
