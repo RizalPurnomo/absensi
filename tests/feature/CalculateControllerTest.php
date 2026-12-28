@@ -118,7 +118,7 @@ final class CalculateControllerTest extends CIUnitTestCase
             $this->authSession('hr'),
         );
 
-        $result->assertRedirectTo('calculate?period_start=2026-12-01&period_end=2026-12-03&department=1');
+        $result->assertRedirectTo('calculate?period_start=2026-12-01&period_end=2026-12-03&autoprocess=1&department=1');
         $result->assertSessionHas('success');
 
         self::assertSame(3, $this->db->table('calculation_queue')->countAllResults());
@@ -305,6 +305,157 @@ final class CalculateControllerTest extends CIUnitTestCase
             [],
             $this->authSession('hr'),
         )->assertStatus(403);
+    }
+
+    /**
+     * Enqueue mengalihkan dengan flag autoprocess agar UI memulai proses.
+     */
+    public function testEnqueueRedirectsWithAutoprocessFlag(): void
+    {
+        $result = $this->postWithCsrf(
+            'calculate/enqueue',
+            [
+                'period_start'  => '2026-12-01',
+                'period_end'    => '2026-12-01',
+                'department_id' => '1',
+            ],
+            $this->authSession('hr'),
+        );
+
+        $result->assertRedirectTo('calculate?period_start=2026-12-01&period_end=2026-12-01&autoprocess=1&department=1');
+    }
+
+    /**
+     * Endpoint proses mengembalikan done saat antrian kosong.
+     */
+    public function testProcessReturnsDoneWhenQueueIsEmpty(): void
+    {
+        $result = $this->postWithCsrf('calculate/process', ['limit' => '50'], $this->authSession('hr'));
+
+        $result->assertStatus(200);
+        $payload = json_decode($result->getJSON(), true);
+        self::assertIsArray($payload);
+        self::assertTrue((bool) ($payload['ok'] ?? false));
+        self::assertTrue((bool) ($payload['done'] ?? false));
+        self::assertSame(0, (int) ($payload['remaining'] ?? -1));
+        self::assertSame(0, (int) ($payload['processed'] ?? -1));
+    }
+
+    /**
+     * Endpoint proses memproses satu batch dan mengurangi antrian.
+     */
+    public function testProcessConsumesQueueBatch(): void
+    {
+        // Pegawai 3 nonaktif: processPair akan melewati (skipped) lalu baris antrian dihapus.
+        $this->db->table('calculation_queue')->insert([
+            'employee_id' => 3,
+            'work_date'   => '2026-12-01',
+            'reason'      => 'manual',
+            'created_at'  => self::NOW,
+        ]);
+
+        $result = $this->postWithCsrf('calculate/process', ['limit' => '50'], $this->authSession('admin'));
+
+        $result->assertStatus(200);
+        $payload = json_decode($result->getJSON(), true);
+        self::assertIsArray($payload);
+        self::assertTrue((bool) ($payload['ok'] ?? false));
+        self::assertTrue((bool) ($payload['done'] ?? false));
+        self::assertSame(0, (int) ($payload['remaining'] ?? -1));
+        self::assertSame(1, (int) ($payload['processed'] ?? 0));
+        self::assertSame(0, (int) ($payload['written'] ?? -1));
+        self::assertSame(1, (int) ($payload['skipped'] ?? 0));
+        self::assertSame(0, $this->db->table('calculation_queue')->countAllResults());
+        self::assertSame(1, $this->db->table('calculation_runs')->countAllResults());
+    }
+
+    /**
+     * Enqueue menolak periode kosong, tanggal terbalik, atau rentang > MAX_DAYS.
+     */
+    public function testEnqueueRejectsInvalidOrExceedingPeriod(): void
+    {
+        $cases = [
+            'kosong'        => ['period_start' => '', 'period_end' => ''],
+            'terbalik'      => ['period_start' => '2026-12-10', 'period_end' => '2026-12-01'],
+            'melebihi_31hr' => ['period_start' => '2026-11-01', 'period_end' => '2026-12-15'],
+            'format_salah'  => ['period_start' => '01-12-2026', 'period_end' => '2026-12-05'],
+        ];
+
+        foreach ($cases as $label => $period) {
+            $result = $this->postWithCsrf(
+                'calculate/enqueue',
+                $period + ['department_id' => '1'],
+                $this->authSession('hr'),
+            );
+
+            $result->assertRedirect();
+            $location = $result->response()->getHeaderLine('Location');
+            self::assertStringNotContainsString('autoprocess=1', $location, $label);
+            self::assertSame(0, $this->db->table('calculation_queue')->countAllResults(), $label);
+        }
+    }
+
+    /**
+     * Proses batch mengembalikan token CSRF terbaru dan mencatat username pemicu.
+     */
+    public function testProcessReturnsFreshCsrfHashAndRecordsTriggeredBy(): void
+    {
+        $tokenBefore = csrf_hash();
+        $this->withSession(['csrf_test_name' => $tokenBefore]);
+
+        $session = $this->authSession('hr') + ['csrf_test_name' => $tokenBefore];
+        $this->db->table('calculation_queue')->insert([
+            'employee_id' => 3,
+            'work_date'   => '2026-12-01',
+            'reason'      => 'manual',
+            'created_at'  => self::NOW,
+        ]);
+
+        $result = $this->postWithCsrf('calculate/process', ['limit' => '200'], $session);
+        $result->assertStatus(200);
+
+        $payload = json_decode($result->getJSON(), true);
+        self::assertIsArray($payload);
+        self::assertTrue((bool) ($payload['ok'] ?? false));
+        self::assertArrayHasKey('csrf_hash', $payload);
+        self::assertIsString($payload['csrf_hash']);
+        self::assertNotSame('', $payload['csrf_hash']);
+        self::assertNotSame($tokenBefore, $payload['csrf_hash']);
+        self::assertSame(csrf_hash(), $payload['csrf_hash']);
+
+        $run = $this->db->table('calculation_runs')->get(1)->getRowArray();
+        self::assertIsArray($run);
+        self::assertSame('hr', (string) $run['triggered_by']);
+
+        // Token hasil rotasi dapat dipakai ulang untuk request berikutnya tanpa 403.
+        $nextSession = $this->authSession('hr') + ['csrf_test_name' => $payload['csrf_hash']];
+        $next        = $this->withSession($nextSession)
+            ->post('calculate/process', ['limit' => '200', 'csrf_test_name' => $payload['csrf_hash']]);
+        $next->assertStatus(200);
+        $nextPayload = json_decode($next->getJSON(), true);
+        self::assertIsArray($nextPayload);
+        self::assertTrue((bool) ($nextPayload['done'] ?? false));
+    }
+
+    /**
+     * Role di luar admin/HR tidak boleh memproses antrian lewat endpoint web.
+     */
+    public function testProcessForbiddenForSupervisor(): void
+    {
+        $this->postWithCsrf('calculate/process', ['limit' => '50'], $this->authSession('supervisor'))
+            ->assertStatus(403);
+    }
+
+    /**
+     * Guest tidak boleh memanggil endpoint proses antrian.
+     */
+    public function testProcessRequiresAuthentication(): void
+    {
+        $token = csrf_hash();
+
+        $this->withSession(['csrf_test_name' => $token])
+            ->post('calculate/process', ['limit' => '10', 'csrf_test_name' => $token])
+            ->assertRedirectTo('/login');
     }
 
     /**

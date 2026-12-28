@@ -10,11 +10,13 @@ use App\Domain\Attendance\PayrollPeriodResult;
 use App\Domain\Attendance\PeriodRange;
 use App\Services\CalculateService;
 use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use Config\App;
 use Config\Pager;
 use Config\Services;
 use DateTimeImmutable;
 use DateTimeZone;
+use Throwable;
 
 /**
  * Menampilkan halaman Calculate dan menjalankan hitung ulang, override, serta
@@ -84,32 +86,110 @@ final class CalculateController extends BaseController
             'pager'            => $pager,
             'isAdmin'          => $this->isAdmin(),
             'statuses'         => AttendanceStatus::cases(),
+            'autoprocess'      => $this->request->getGet('autoprocess') === '1',
         ]);
     }
 
     /**
      * Mengantrikan hitung ulang seluruh pegawai pada periode dan departemen.
      *
+     * Periode wajib diisi dan valid (maksimal {@see PeriodRange::MAX_DAYS} hari);
+     * input tidak valid tidak diam-diam diganti bulan berjalan. Setelah
+     * mengantrikan, pengguna dialihkan dengan `autoprocess=1` agar JavaScript
+     * halaman Calculate langsung memproses antrian tersebut.
+     *
+     * Aturan bisnis: docs/BUSINESS_RULES.md §5, docs/UI_REPORTS.md §7.3.
+     *
      * @return RedirectResponse pengalihan kembali ke halaman Calculate
      */
     public function enqueue(): RedirectResponse
     {
         if (! $this->validate(self::PERIOD_RULES)) {
-            return $this->backToCalculate(null, null)->with('errors', $this->validator->getErrors());
+            return $this->backToPostedPeriod()->with('errors', $this->validator->getErrors());
         }
 
         $period = $this->postedPeriod();
-
         if ($period === null) {
-            return $this->backToCalculate(null, null)
+            return $this->backToPostedPeriod()
                 ->with('error', 'Periode tidak valid atau melebihi ' . PeriodRange::MAX_DAYS . ' hari.');
         }
 
         $departmentId = $this->postedDepartmentId();
-        $count        = Services::calculateService()->enqueuePeriod($period, $departmentId, $this->now());
 
-        return $this->backToCalculate($period, $departmentId)
-            ->with('success', 'Hitung ulang diantrikan untuk ' . $count . ' pasangan pegawai-tanggal.');
+        $count = Services::calculateService()->enqueuePeriod($period, $departmentId, $this->now());
+
+        $params = [
+            'period_start' => $period->start(),
+            'period_end'   => $period->end(),
+            'autoprocess'  => '1',
+        ];
+
+        if ($departmentId !== null && $departmentId > 0) {
+            $params['department'] = $departmentId;
+        }
+
+        return redirect()
+            ->to(site_url('calculate') . '?' . http_build_query($params))
+            ->with('success', $count . ' pasangan pegawai-tanggal diantrikan. Pemrosesan dimulai otomatis.');
+    }
+
+    /**
+     * Memproses satu batch antrian kalkulasi dan mengembalikan progres JSON.
+     *
+     * Endpoint ini dipanggil berulang oleh JavaScript halaman Calculate sampai
+     * antrian habis. Satu request = satu batch agar respons tetap cepat dan
+     * progres dapat ditampilkan.
+     *
+     * Setiap respons menyertakan `csrf_hash` terbaru karena filter CSRF CI4
+     * meregenerasi token setiap POST; JavaScript wajib memakainya untuk batch
+     * berikutnya maupun submit form biasa setelahnya.
+     *
+     * @return ResponseInterface respons JSON progres batch
+     *
+     * Contoh: respons sukses => {"ok":true,"processed":50,"remaining":0,"done":true,"csrf_hash":"..."}.
+     */
+    public function process(): ResponseInterface
+    {
+        $limit     = (int) ($this->request->getPost('limit') ?? 200);
+        $limit     = max(1, min(500, $limit));
+        $username  = trim((string) ($this->currentUser()['username'] ?? 'web'));
+        $triggerBy = mb_substr($username !== '' ? $username : 'web', 0, 50);
+
+        try {
+            $summary = Services::calculateService()->processQueue(
+                $limit,
+                $triggerBy,
+                $this->now(),
+            );
+
+            return $this->response->setJSON([
+                'ok'        => true,
+                'processed' => $summary['processed'],
+                'written'   => $summary['written'],
+                'skipped'   => $summary['skipped'],
+                'remaining' => $summary['remaining'],
+                'done'      => $summary['done'],
+                'lastRun'   => $summary['lastRun'],
+                'csrf_hash' => csrf_hash(),
+            ]);
+        } catch (Throwable $exception) {
+            log_message('error', 'Gagal memproses antrian kalkulasi via web: {message}', [
+                'message' => $exception->getMessage(),
+            ]);
+
+            try {
+                $remaining = Services::calculateService()->queueCount();
+            } catch (Throwable) {
+                $remaining = 0;
+            }
+
+            return $this->response->setStatusCode(500)->setJSON([
+                'ok'        => false,
+                'message'   => 'Gagal memproses antrian. Coba lagi atau jalankan attendance:calculate dari terminal.',
+                'remaining' => $remaining,
+                'csrf_hash' => csrf_hash(),
+            ]);
+        }
     }
 
     /**

@@ -50,8 +50,9 @@ Catatan: UI Pola jadwal/Generate disembunyikan (route tetap ada). Penugasan manu
 | Aksi | Efek |
 | --- | --- |
 | Filter periode + departemen | Tampilkan sisa antrean, koreksi, pegawai tanpa jadwal, status kunci |
-| **Hitung Ulang** | Mengantrikan pegawai × tanggal (alasan `manual`), bukan menghitung langsung |
-| Worker `attendance:calculate` | Ambil antrean, hitung, tulis `attendance_daily`, hapus antrean, catat `calculation_runs` |
+| **Hitung Ulang** | Mengantrikan pegawai × tanggal (alasan `manual`) lalu memproses antrian otomatis di UI (tanpa terminal) |
+| **Proses Antrian Sekarang** | Memproses antrian global per batch via AJAX; menampilkan progress bar, sisa antrian, diproses/ditulis/dilewati; berhenti bila error (bisa dilanjutkan) |
+| Worker `attendance:calculate` (opsional/cron) | Alternatif CLI: ambil antrean, hitung, tulis `attendance_daily`, hapus antrean, catat `calculation_runs` |
 | **Koreksi** | Ubah status/minit; catatan wajib; `is_manual_override = 1`; tercatat di audit |
 | **Kunci periode** | Mengunci semua baris; ditolak jika masih ada `INCOMPLETE`/`PENDING` |
 | **Paksa kunci** (admin) | Boleh mengunci walau ada koreksi, wajib catatan tertulis |

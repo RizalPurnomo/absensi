@@ -27,6 +27,7 @@ use App\Services\CalculateService;
  * @var \CodeIgniter\Pager\Pager   $pager            pager daftar koreksi
  * @var bool                       $isAdmin          true bila pengguna admin
  * @var list<AttendanceStatus>     $statuses         pilihan status override
+ * @var bool                       $autoprocess      true bila antrian diproses otomatis setelah hitung ulang
  */
 $periodStart      = $periodStart ?? '';
 $periodEnd        = $periodEnd ?? '';
@@ -42,6 +43,7 @@ $currentPeriod    = $currentPeriod ?? null;
 $pendingCount     = $pendingCount ?? 0;
 $isAdmin          = $isAdmin ?? false;
 $statuses         = $statuses ?? [];
+$autoprocess      = $autoprocess ?? false;
 
 $isLocked      = $currentPeriod !== null && $currentPeriod['locked_at'] !== null;
 $departmentOpts = array_map(
@@ -128,7 +130,7 @@ $correctionRows = array_map(
         <div class="card shadow-sm h-100">
             <div class="card-body">
                 <div class="text-body-secondary small">Sisa antrian kalkulasi</div>
-                <div class="fs-4 fw-semibold"><?= esc((string) $queueCount) ?></div>
+                <div class="fs-4 fw-semibold" id="queueCountValue"><?= esc((string) $queueCount) ?></div>
             </div>
         </div>
     </div>
@@ -166,16 +168,36 @@ $correctionRows = array_map(
             <div class="card-header fw-semibold">Hitung ulang manual</div>
             <div class="card-body">
                 <p class="small text-body-secondary">
-                    Mengantrikan seluruh pegawai aktif pada periode dan departemen terpilih.
+                    Mengantrikan seluruh pegawai aktif pada periode dan departemen terpilih, lalu memproses antrian otomatis.
                     Baris terkunci atau hasil override manual tidak ditimpa worker.
                 </p>
-                <form action="<?= site_url('calculate/enqueue') ?>" method="post" class="d-flex flex-wrap gap-2">
+                <form action="<?= site_url('calculate/enqueue') ?>" method="post" class="d-flex flex-wrap gap-2 mb-3" id="enqueueForm">
                     <?= csrf_field() ?>
                     <input type="hidden" name="period_start" value="<?= esc($periodStart, 'attr') ?>">
                     <input type="hidden" name="period_end" value="<?= esc($periodEnd, 'attr') ?>">
                     <input type="hidden" name="department_id" value="<?= esc((string) ($departmentId ?? ''), 'attr') ?>">
-                    <button class="btn btn-primary" type="submit">Hitung Ulang</button>
+                    <button class="btn btn-primary" type="submit" id="enqueueBtn">Hitung Ulang</button>
                 </form>
+
+                <div id="calcProcessPanel"
+                     data-process-url="<?= esc(site_url('calculate/process'), 'attr') ?>"
+                     data-csrf-name="<?= esc(csrf_token(), 'attr') ?>"
+                     data-csrf-hash="<?= esc(csrf_hash(), 'attr') ?>"
+                     data-initial-remaining="<?= esc((string) $queueCount, 'attr') ?>"
+                     data-autoprocess="<?= $autoprocess ? '1' : '0' ?>">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <button class="btn btn-outline-primary btn-sm" type="button" id="processQueueBtn">Proses Antrian Sekarang</button>
+                        <span class="small text-body-secondary" id="calcProcessStatus" aria-live="polite"></span>
+                    </div>
+                    <div class="progress" id="calcProgress" role="progressbar" aria-label="Progres kalkulasi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height: 1rem;">
+                        <div class="progress-bar progress-bar-striped" id="calcProgressBar" style="width: 0%">0%</div>
+                    </div>
+                    <div class="small text-body-secondary mt-2" id="calcProcessSummary">
+                        Sisa antrian: <span id="calcRemainingText"><?= esc((string) $queueCount) ?></span>.
+                        Diproses: <span id="calcProcessedText">0</span>, ditulis: <span id="calcWrittenText">0</span>, dilewati: <span id="calcSkippedText">0</span>.
+                    </div>
+                    <div class="small text-danger mt-1 d-none" id="calcProcessError"></div>
+                </div>
             </div>
         </div>
     </div>
@@ -414,4 +436,155 @@ $correctionRows = array_map(
         ]) ?>
     </div>
 </div>
+<?= $this->endSection() ?>
+
+<?= $this->section('scripts') ?>
+<script>
+(() => {
+    const panel = document.getElementById('calcProcessPanel');
+    if (!panel) return;
+
+    const processUrl = panel.dataset.processUrl || '';
+    const csrfName = panel.dataset.csrfName || '';
+    let csrfHash = panel.dataset.csrfHash || '';
+    const auto = panel.dataset.autoprocess === '1';
+
+    const btn = document.getElementById('processQueueBtn');
+    const enqueueBtn = document.getElementById('enqueueBtn');
+    const progressWrap = document.getElementById('calcProgress');
+    const bar = document.getElementById('calcProgressBar');
+    const statusEl = document.getElementById('calcProcessStatus');
+    const errorEl = document.getElementById('calcProcessError');
+    const remainingEl = document.getElementById('calcRemainingText');
+    const queueCountEl = document.getElementById('queueCountValue');
+    const processedEl = document.getElementById('calcProcessedText');
+    const writtenEl = document.getElementById('calcWrittenText');
+    const skippedEl = document.getElementById('calcSkippedText');
+
+    let running = false;
+    let totalProcessed = 0;
+    let totalWritten = 0;
+    let totalSkipped = 0;
+
+    const setStatus = (message) => { if (statusEl) statusEl.textContent = message; };
+    const setError = (message) => {
+        if (!errorEl) return;
+        errorEl.textContent = message || '';
+        errorEl.classList.toggle('d-none', !message);
+    };
+    const applyCsrfHash = (newHash) => {
+        if (!newHash) return;
+        csrfHash = String(newHash);
+        panel.dataset.csrfHash = csrfHash;
+        document.querySelectorAll('input[name="' + csrfName + '"]').forEach((input) => {
+            input.value = csrfHash;
+        });
+    };
+    const setRemaining = (value) => {
+        const v = String(Math.max(0, Number(value || 0)));
+        if (remainingEl) remainingEl.textContent = v;
+        if (queueCountEl) queueCountEl.textContent = v;
+    };
+    const setProgressPct = (pct) => {
+        const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+        if (bar) {
+            bar.style.width = safePct + '%';
+            bar.textContent = safePct + '%';
+        }
+        if (progressWrap) progressWrap.setAttribute('aria-valuenow', String(safePct));
+    };
+
+    const run = async () => {
+        if (running) return;
+        running = true;
+        setError('');
+        if (btn) btn.disabled = true;
+        if (enqueueBtn) enqueueBtn.disabled = true;
+
+        const startRemaining = Math.max(0, Number(remainingEl ? remainingEl.textContent : panel.dataset.initialRemaining || 0));
+        totalProcessed = 0;
+        totalWritten = 0;
+        totalSkipped = 0;
+        let remaining = startRemaining;
+        setStatus(startRemaining > 0 ? 'Memproses antrian...' : 'Memeriksa antrian...');
+        setProgressPct(startRemaining > 0 ? 0 : 100);
+
+        try {
+            while (true) {
+                if (bar) bar.classList.add('progress-bar-animated');
+                const body = new URLSearchParams();
+                body.set(csrfName, csrfHash);
+                body.set('limit', '200');
+
+                const response = await fetch(processUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString(),
+                    credentials: 'same-origin'
+                });
+
+                const data = await response.json().catch(() => ({}));
+                if (data && data.csrf_hash) applyCsrfHash(data.csrf_hash);
+
+                if (!response.ok || !data.ok) {
+                    const msg = (data && data.message) ? String(data.message) : 'Gagal memproses antrian.';
+                    if (data && typeof data.remaining !== 'undefined') setRemaining(data.remaining);
+                    setError(msg);
+                    setStatus('Pemrosesan dihentikan karena ada error.');
+                    break;
+                }
+
+                totalProcessed += Number(data.processed || 0);
+                totalWritten += Number(data.written || 0);
+                totalSkipped += Number(data.skipped || 0);
+                remaining = Math.max(0, Number(data.remaining || 0));
+
+                if (processedEl) processedEl.textContent = String(totalProcessed);
+                if (writtenEl) writtenEl.textContent = String(totalWritten);
+                if (skippedEl) skippedEl.textContent = String(totalSkipped);
+                setRemaining(remaining);
+
+                const scopeTotal = totalProcessed + remaining;
+                setProgressPct(scopeTotal > 0 ? (totalProcessed / scopeTotal) * 100 : 100);
+                setStatus('Memproses... sisa ' + remaining + ' pasangan.');
+
+                if (data.done || remaining === 0) {
+                    setProgressPct(100);
+                    setStatus('Selesai. Diproses ' + totalProcessed + ', ditulis ' + totalWritten + ', dilewati ' + totalSkipped + '.');
+                    window.setTimeout(() => window.location.reload(), 800);
+                    return;
+                }
+
+                if (Number(data.processed || 0) === 0) {
+                    setStatus('Antrian berhenti berkurang (mungkin terkunci atau sedang diproses pekerja lain). Sisa ' + remaining + '.');
+                    setError('Masih ada ' + remaining + ' antrian yang belum terproses. Periksa log aplikasi atau jalankan attendance:calculate dari terminal.');
+                    break;
+                }
+            }
+        } catch (e) {
+            setError('Gagal menghubungi server saat memproses antrian.');
+            setStatus('Pemrosesan dihentikan.');
+        } finally {
+            running = false;
+            if (btn) btn.disabled = false;
+            if (enqueueBtn) enqueueBtn.disabled = false;
+            if (bar) bar.classList.remove('progress-bar-animated');
+        }
+    };
+
+    if (btn) btn.addEventListener('click', run);
+
+    if (auto) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('autoprocess') === '1') {
+            url.searchParams.delete('autoprocess');
+            window.history.replaceState({}, '', url.toString());
+        }
+        run();
+    }
+})();
+</script>
 <?= $this->endSection() ?>

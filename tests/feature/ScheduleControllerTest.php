@@ -639,6 +639,63 @@ final class ScheduleControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Grid menandai header tanggal merah untuk akhir pekan/libur, mengisi `data-holiday`
+     * sesuai lingkup libur pegawai, dan menampilkan indikator dari `attendance_daily`.
+     */
+    public function testGridShowsRedHolidayHeadersScopedHolidayFlagsAndIndicators(): void
+    {
+        $this->db->table('holidays')->insertBatch([
+            [
+                'holiday_date'  => '2026-12-07',
+                'name'          => 'Libur Global',
+                'type'          => 'national',
+                'department_id' => null,
+                'created_at'    => self::NOW,
+            ],
+            [
+                'holiday_date'  => '2026-12-08',
+                'name'          => 'Libur Divisi 2',
+                'type'          => 'national',
+                'department_id' => 2,
+                'created_at'    => self::NOW,
+            ],
+        ]);
+
+        $this->db->table('attendance_daily')->insert([
+            'employee_id'        => 5,
+            'work_date'          => '2026-12-01',
+            'shift_id'           => 1,
+            'status'             => 'HADIR',
+            'late_minutes'       => 15,
+            'early_leave_minutes' => 10,
+            'is_manual_override' => 0,
+            'is_locked'          => 0,
+            'calculated_at'      => self::NOW,
+            'created_at'         => self::NOW,
+        ]);
+
+        $deptOne = $this->getWithSession('schedules?month=2026-12&department=1', 'hr');
+        $deptOne->assertStatus(200);
+        $htmlOne = (string) $deptOne->getBody();
+        self::assertStringContainsString('schedule-day-holiday', $htmlOne);
+        self::assertStringContainsString('(libur)', $htmlOne);
+        self::assertMatchesRegularExpression('/<th[^>]*title="[^"]*\(libur\)"[^>]*>\s*<div[^>]*>7<\/div>/', $htmlOne);
+        self::assertDoesNotMatchRegularExpression('/<th[^>]*title="[^"]*\(libur\)"[^>]*>\s*<div[^>]*>8<\/div>/', $htmlOne);
+
+        self::assertMatchesRegularExpression('/data-employee-id="5"[^>]*data-work-date="2026-12-07"[^>]*data-holiday="1"/', $htmlOne);
+        self::assertMatchesRegularExpression('/data-employee-id="5"[^>]*data-work-date="2026-12-08"[^>]*data-holiday="0"/', $htmlOne);
+        self::assertStringContainsString('sched-ind-present', $htmlOne);
+        self::assertStringContainsString('sched-ind-late', $htmlOne);
+        self::assertStringContainsString('sched-ind-early', $htmlOne);
+
+        // Mode semua departemen: libur departemen 2 hanya berlaku untuk sel pegawai departemen 2.
+        $allDept = $this->getWithSession('schedules?month=2026-12', 'hr');
+        $htmlAll = (string) $allDept->getBody();
+        self::assertMatchesRegularExpression('/data-employee-id="7"[^>]*data-work-date="2026-12-08"[^>]*data-holiday="1"/', $htmlAll);
+        self::assertMatchesRegularExpression('/data-employee-id="5"[^>]*data-work-date="2026-12-08"[^>]*data-holiday="0"/', $htmlAll);
+    }
+
+    /**
      * Mengambil satu baris jadwal.
      *
      * @param int    $employeeId ID pegawai

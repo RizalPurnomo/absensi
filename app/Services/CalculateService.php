@@ -192,6 +192,74 @@ final class CalculateService
     }
 
     /**
+     * Memproses satu batch antrian kalkulasi untuk dipicu dari UI web.
+     *
+     * Method ini adalah pembungkus tipis agar UI dapat memproses antrian tanpa
+     * terminal: satu pemanggilan = satu batch `CalculationService::processBatch()`.
+     * Pemanggil (controller/JS) mengulang panggilan sampai `done` bernilai true.
+     * Antrian yang diproses bersifat global (sesuai kartu sisa antrian).
+     *
+     * Aturan bisnis: docs/BUSINESS_RULES.md §5 dan docs/UI_REPORTS.md §7.3.
+     *
+     * @param int               $limit       ukuran batch (dibatasi 1..500)
+     * @param string            $triggeredBy identitas pemicu untuk `calculation_runs`
+     * @param DateTimeImmutable $now         waktu proses
+     *
+     * @return array{
+     *     processed: int,
+     *     written: int,
+     *     skipped: int,
+     *     remaining: int,
+     *     remainingBefore: int,
+     *     done: bool,
+     *     lastRun: array<string, mixed>|null
+     * } ringkasan batch dan sisa antrian
+     */
+    public function processQueue(int $limit, string $triggeredBy, DateTimeImmutable $now): array
+    {
+        $limit           = max(1, min(500, $limit));
+        $remainingBefore = $this->queue->countAll();
+
+        if ($remainingBefore === 0) {
+            return [
+                'processed'       => 0,
+                'written'         => 0,
+                'skipped'         => 0,
+                'remaining'       => 0,
+                'remainingBefore' => 0,
+                'done'            => true,
+                'lastRun'         => $this->runs->findRecent(1)[0] ?? null,
+            ];
+        }
+
+        $result    = $this->calculation->processBatch($limit, $now, $triggeredBy);
+        $remaining = $this->queue->countAll();
+
+        return [
+            'processed'       => $result->processed,
+            'written'         => $result->written,
+            'skipped'         => $result->skipped,
+            'remaining'       => $remaining,
+            'remainingBefore' => $remainingBefore,
+            'done'            => $remaining === 0,
+            'lastRun'         => $this->runs->findRecent(1)[0] ?? null,
+        ];
+    }
+
+    /**
+     * Mengembalikan jumlah sisa pasangan pada antrian kalkulasi global.
+     *
+     * Dipakai endpoint proses/UI untuk menampilkan sisa antrian saat terjadi
+     * kegagalan batch.
+     *
+     * @return int jumlah baris `calculation_queue`
+     */
+    public function queueCount(): int
+    {
+        return $this->queue->countAll();
+    }
+
+    /**
      * Menyimpan override manual satu baris kehadiran beserta audit log.
      *
      * Field yang kosong tidak diubah; minimal satu status atau menit harus

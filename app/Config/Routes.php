@@ -159,6 +159,7 @@ $routes->group('schedules/patterns', ['filter' => ['auth', 'role:admin,hr']], st
 $routes->group('calculate', ['filter' => ['auth', 'role:admin,hr']], static function (RouteCollection $routes): void {
     $routes->get('/', 'CalculateController::index');
     $routes->post('enqueue', 'CalculateController::enqueue');
+    $routes->post('process', 'CalculateController::process');
     $routes->post('override', 'CalculateController::override');
     $routes->post('lock', 'CalculateController::lock');
 });

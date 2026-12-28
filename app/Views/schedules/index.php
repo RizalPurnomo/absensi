@@ -9,14 +9,15 @@
  * atau libur yang berlaku. Indikator kecil menampilkan status kehadiran dari
  * attendance_daily.
  *
- * Aturan bisnis: docs/PRD.md FR-PRC-1, docs/BUSINESS_RULES.md bagian 3/5, dan
- * docs/UI_REPORTS.md bagian 7.3.
+ * Aturan bisnis: docs/PRD.md FR-PRC-1, docs/BUSINESS_RULES.md §3, §5, dan
+ * docs/UI_REPORTS.md §7.3.
  *
  * @var array<string, mixed>       $grid                data grid dari service
  * @var int|null                   $departmentId        departemen terpilih
  * @var list<array<string, mixed>> $departments         pilihan departemen
  * @var list<array<string, mixed>> $shifts              pilihan shift aktif
  * @var list<string>               $holidayDates        tanggal libur berlaku pada bulan
+ * @var array{global: list<string>, by_department: array<int, list<string>>} $holidayScope lingkup libur global dan per departemen
  * @var array<int, array<string, array<string, mixed>>> $indicators indikator kehadiran per pegawai-tanggal
  * @var list<array<string, mixed>> $employeeOptions     pilihan pegawai aktif
  * @var list<int>                  $selectedEmployeeIds pegawai yang dipilih dari tautan sel
@@ -31,6 +32,7 @@ $departmentId        = $departmentId ?? null;
 $departments         = $departments ?? [];
 $shifts              = $shifts ?? [];
 $holidayDates        = $holidayDates ?? [];
+$holidayScope        = is_array($holidayScope ?? null) ? $holidayScope : ['global' => [], 'by_department' => []];
 $indicators          = $indicators ?? [];
 $employeeOptions     = $employeeOptions ?? [];
 $selectedEmployeeIds = $selectedEmployeeIds ?? [];
@@ -46,6 +48,11 @@ $monthEnd            = (string) ($grid['month_end'] ?? '');
 $previousMonth       = (string) ($grid['previous_month'] ?? '');
 $nextMonth           = (string) ($grid['next_month'] ?? '');
 $holidayLookup       = array_fill_keys($holidayDates, true);
+$holidayGlobal       = array_fill_keys(is_array($holidayScope['global'] ?? null) ? $holidayScope['global'] : [], true);
+$holidayByDept       = [];
+foreach (is_array($holidayScope['by_department'] ?? null) ? $holidayScope['by_department'] : [] as $deptId => $dates) {
+    $holidayByDept[(int) $deptId] = is_array($dates) ? $dates : [];
+}
 $monthNames = [
     1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
     5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
@@ -76,25 +83,25 @@ $renderIndicator = static function (?array $indicator): string {
     $parts  = [];
 
     if ($status === 'EXCEPTION') {
-        $parts[] = '<span class="sched-ind sched-ind-exception" title="Exception">?</span>';
+        $parts[] = '<span class="sched-ind sched-ind-exception" title="Exception">&#9993;</span>';
     }
 
     if ($status === 'HADIR') {
-        $parts[] = '<span class="sched-ind sched-ind-present" title="Hadir">?</span>';
+        $parts[] = '<span class="sched-ind sched-ind-present" title="Hadir">&#10003;</span>';
     } elseif ($status === 'ALPHA') {
         $parts[] = '<span class="sched-ind sched-ind-absent" title="Alpha">A</span>';
     } elseif ($status === 'INCOMPLETE') {
         $parts[] = '<span class="sched-ind sched-ind-incomplete" title="Perlu koreksi">!</span>';
     } elseif ($status === 'PENDING') {
-        $parts[] = '<span class="sched-ind sched-ind-pending" title="Pending">?</span>';
+        $parts[] = '<span class="sched-ind sched-ind-pending" title="Pending">&#8226;</span>';
     }
 
     if ($late > 0) {
-        $parts[] = '<span class="sched-ind sched-ind-late" title="Terlambat ' . esc((string) $late, 'attr') . ' menit">?</span>';
+        $parts[] = '<span class="sched-ind sched-ind-late" title="Terlambat ' . esc((string) $late, 'attr') . ' menit">&#9650;</span>';
     }
 
     if ($early > 0) {
-        $parts[] = '<span class="sched-ind sched-ind-early" title="Pulang cepat ' . esc((string) $early, 'attr') . ' menit">?</span>';
+        $parts[] = '<span class="sched-ind sched-ind-early" title="Pulang cepat ' . esc((string) $early, 'attr') . ' menit">&#9660;</span>';
     }
 
     if ($parts === []) {
@@ -426,12 +433,12 @@ $renderIndicator = static function (?array $indicator): string {
     </div>
     <div class="card-footer bg-white small text-body-secondary">
         <span class="me-3"><span class="schedule-override">*</span> = override hari libur</span>
-        <span class="me-3"><span class="sched-ind sched-ind-present">?</span> hadir</span>
-        <span class="me-3"><span class="sched-ind sched-ind-late">?</span> terlambat</span>
-        <span class="me-3"><span class="sched-ind sched-ind-early">?</span> pulang cepat</span>
-        <span class="me-3"><span class="sched-ind sched-ind-exception">?</span> exception</span>
+        <span class="me-3"><span class="sched-ind sched-ind-present">&#10003;</span> hadir</span>
+        <span class="me-3"><span class="sched-ind sched-ind-late">&#9650;</span> terlambat</span>
+        <span class="me-3"><span class="sched-ind sched-ind-early">&#9660;</span> pulang cepat</span>
+        <span class="me-3"><span class="sched-ind sched-ind-exception">&#9993;</span> exception</span>
         <span class="me-3"><span class="sched-ind sched-ind-incomplete">!</span> perlu koreksi</span>
-        <span><span class="sched-ind sched-ind-pending">?</span> pending</span>
+        <span><span class="sched-ind sched-ind-pending">&#8226;</span> pending</span>
     </div>
 </div>
 <?= $this->endSection() ?>
@@ -563,6 +570,7 @@ $renderIndicator = static function (?array $indicator): string {
     document.querySelectorAll('.schedule-cell-btn').forEach((button) => {
         button.addEventListener('click', () => paintCell(button, false));
     });
+
 })();
 </script>
 <?php endif; ?>
