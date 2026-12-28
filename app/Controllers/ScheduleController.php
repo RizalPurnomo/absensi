@@ -6,7 +6,9 @@ namespace App\Controllers;
 
 use App\Domain\Schedule\ScheduleAssignResult;
 use App\Services\ScheduleService;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use Config\App;
 use Config\Services;
 use DateTimeImmutable;
@@ -20,12 +22,30 @@ use InvalidArgumentException;
  * controller hanya membaca filter, meneruskan input tervalidasi, dan memilih
  * pesan/flash. Supervisor hanya dapat melihat grid departemennya sendiri.
  *
- * Aturan bisnis: docs/PRD.md FR-PRC-1 dan docs/UI_REPORTS.md bagian 7.1/7.3.
+ * Aturan bisnis: docs/PRD.md FR-PRC-1 dan docs/UI_REPORTS.md §7.1, §7.3.
  */
 final class ScheduleController extends BaseController
 {
     /** Role yang hanya boleh melihat dan dibatasi ke departemennya. */
     private const ROLE_SUPERVISOR = 'supervisor';
+
+    /** Ekstensi berkas impor jadwal yang diizinkan. */
+    private const IMPORT_EXTENSION = 'xlsx';
+
+    /** Batas ukuran berkas impor jadwal (5 MB dalam byte). */
+    private const MAX_IMPORT_BYTES = 5242880;
+
+    /** Jumlah maksimum rincian error yang disimpan ke flash session. */
+    private const MAX_FLASH_IMPORT_ERRORS = 200;
+
+    /** Whitelist MIME untuk berkas XLSX (container zip). */
+    private const IMPORT_MIME_TYPES = [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/zip',
+        'application/x-zip',
+        'application/x-zip-compressed',
+        'application/vnd.ms-excel',
+    ];
 
     /** Aturan validasi permukaan form penugasan jadwal. */
     private const RULES = [
@@ -181,6 +201,153 @@ final class ScheduleController extends BaseController
     }
 
     /**
+     * Mengunduh template Excel jadwal untuk bulan dan departemen terpilih.
+     *
+     * Template dipakai sebagai format impor: baris pegawai + kolom tanggal.
+     * Departemen wajib dipilih karena template dibuat per divisi. Hanya admin/HR.
+     *
+     * @return ResponseInterface unduhan XLSX atau redirect dengan error
+     */
+    public function template(): ResponseInterface
+    {
+        $month        = trim((string) $this->request->getGet('month'));
+        $departmentId = $this->requestedDepartmentId();
+
+        if ($departmentId === null) {
+            return $this->backToGrid($month, null)
+                ->with('error', 'Pilih departemen terlebih dahulu untuk mengunduh template Excel per divisi.');
+        }
+
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) !== 1) {
+            return $this->backToGrid('', $departmentId)
+                ->with('error', 'Bulan template tidak valid (format YYYY-MM).');
+        }
+
+        $result = Services::scheduleService()->buildImportTemplate($departmentId, $month, $this->now());
+
+        if (($result['error'] ?? '') !== '' || $result['path'] === '') {
+            return $this->backToGrid($month, $departmentId)
+                ->with('error', (string) ($result['error'] ?? 'Template jadwal gagal dibuat.'));
+        }
+
+        $path     = (string) $result['path'];
+        $filename = (string) $result['filename'];
+        $content  = file_get_contents($path);
+        @unlink($path);
+
+        if ($content === false) {
+            return $this->backToGrid($month, $departmentId)
+                ->with('error', 'Template jadwal gagal dibaca.');
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . addslashes($filename) . '"')
+            ->setHeader('Cache-Control', 'no-store')
+            ->setBody($content);
+    }
+
+    /**
+     * Mengimpor jadwal dari file Excel template.
+     *
+     * Sel kosong di file diabaikan (tidak mengubah). Sel berisi kode shift/OFF
+     * mengganti (replace) jadwal yang ada bila berbeda. Import wajib memilih
+     * departemen tujuan dan hanya menyentuh pegawai aktif di departemen tersebut.
+     *
+     * @return RedirectResponse pengalihan kembali ke grid dengan ringkasan hasil
+     */
+    public function import(): RedirectResponse
+    {
+        $month        = trim((string) $this->request->getPost('month'));
+        $departmentId = $this->postedDepartmentId();
+
+        if ($departmentId === null) {
+            return $this->backToGrid($month, null)
+                ->with('error', 'Departemen tujuan impor wajib dipilih.');
+        }
+
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) !== 1) {
+            return $this->backToGrid('', $departmentId)
+                ->with('error', 'Bulan tujuan impor tidak valid (format YYYY-MM).');
+        }
+
+        $file = $this->request->getFile('schedule_file');
+        if (! $file instanceof UploadedFile) {
+            return $this->backToGrid($month, $departmentId)
+                ->with('error', 'Pilih berkas Excel (.xlsx) yang akan diimpor.');
+        }
+
+        $fileError = $this->validateImportFile($file);
+        if ($fileError !== null) {
+            return $this->backToGrid($month, $departmentId)->with('error', $fileError);
+        }
+
+        $overrideHoliday = in_array((string) $this->request->getPost('override_holiday'), ['1', 'on', 'true'], true);
+        $result          = Services::scheduleService()->importExcel(
+            $file->getTempName(),
+            $departmentId,
+            $month,
+            $overrideHoliday,
+            $this->now(),
+        );
+
+        $message = 'Import jadwal selesai: ' . $result->applied . ' sel ditulis, '
+            . $result->skipped . ' sel sudah sesuai/dilewati.';
+
+        if ($result->errors === []) {
+            return $this->backToGrid($month, $departmentId)->with('success', $message);
+        }
+
+        $totalErrors = count($result->errors);
+        $message    .= ' Ditemukan ' . $totalErrors . ' kesalahan';
+        $message    .= $totalErrors > self::MAX_FLASH_IMPORT_ERRORS
+            ? ' (menampilkan ' . self::MAX_FLASH_IMPORT_ERRORS . ' pertama).'
+            : '.';
+
+        return $this->backToGrid($month, $departmentId)
+            ->with('warning', $message)
+            ->with('import_errors', array_slice($result->errors, 0, self::MAX_FLASH_IMPORT_ERRORS));
+    }
+
+    /**
+     * Memvalidasi keamanan berkas XLSX yang diunggah sebelum dibaca service.
+     *
+     * Memeriksa kode error upload PHP (`getError()`, bukan `is_uploaded_file`
+     * agar kompatibel dengan request testing), ekstensi klien, ukuran byte,
+     * dan MIME hasil deteksi server (`finfo`).
+     *
+     * Aturan keamanan: AGENTS.md §1.6 (whitelist ekstensi & MIME, batas ukuran).
+     *
+     * @param UploadedFile $file berkas unggahan `schedule_file`
+     *
+     * @return string|null pesan kesalahan, atau null bila berkas lolos validasi
+     */
+    private function validateImportFile(UploadedFile $file): ?string
+    {
+        if ($file->getError() !== UPLOAD_ERR_OK) {
+            return 'Berkas gagal diunggah (' . $file->getErrorString() . '). Silakan coba lagi.';
+        }
+
+        if (strtolower($file->getClientExtension()) !== self::IMPORT_EXTENSION) {
+            return 'Format file harus .xlsx (Excel). Format .xls atau .csv tidak didukung.';
+        }
+
+        $size = $file->getSize();
+        if ($size === false || $size > self::MAX_IMPORT_BYTES) {
+            return 'Ukuran file terlalu besar (maksimal 5 MB).';
+        }
+        if ($size === 0) {
+            return 'Berkas Excel yang diunggah kosong (0 byte).';
+        }
+
+        if (! in_array($file->getMimeType(), self::IMPORT_MIME_TYPES, true)) {
+            return 'Tipe isi berkas bukan Excel (.xlsx) yang valid.';
+        }
+
+        return null;
+    }
+
+    /**
      * Membuat jadwal satu bulan dari pola mingguan/rotasi.
      *
      * Hanya admin/HR yang dapat memicu generate. Baris manual/import tidak
@@ -294,6 +461,23 @@ final class ScheduleController extends BaseController
         $departmentId = (int) $this->request->getPost('department_id');
 
         return $departmentId > 0 ? $departmentId : null;
+    }
+
+    /**
+     * Mengambil departemen wajib dari query string (`department_id` atau `department`).
+     *
+     * @return int|null ID departemen positif, atau null bila kosong/bukan angka positif
+     */
+    private function requestedDepartmentId(): ?int
+    {
+        $raw = $this->request->getGet('department_id') ?? $this->request->getGet('department');
+        $raw = trim((string) $raw);
+
+        if (! ctype_digit($raw) || (int) $raw <= 0) {
+            return null;
+        }
+
+        return (int) $raw;
     }
 
     /**

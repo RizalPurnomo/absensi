@@ -515,6 +515,7 @@ class Services extends BaseService
         $connection = db_connect();
 
         return new ScheduleService(
+            $connection,
             new ScheduleRepository($connection),
             self::calculationService(),
             new HolidayRepository($connection),

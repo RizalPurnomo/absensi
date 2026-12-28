@@ -42,8 +42,10 @@ Supervisor hanya melihat data departemennya sendiri; pembatasan dipaksa di repos
 | Header merah | Sabtu/Minggu atau tanggal libur yang berlaku |
 | Indikator kecil di sel | Hadir/terlambat/pulang cepat/exception dari `attendance_daily` |
 | **Terapkan Default Hari** | Isi massal hanya sel kosong sesuai `default_days` shift (konfirmasi dulu); tanggal libur dilewati |
+| **Unduh Template** (admin/HR) | Pilih bulan + divisi wajib; unduh `.xlsx` berisi daftar pegawai aktif divisi itu, prefill jadwal tersimpan, dan sheet referensi kode shift |
+| **Import Excel** (admin/HR) | Pilih file `.xlsx` (maks. 5 MB) + bulan + divisi tujuan; sel terisi mengganti jadwal, sel kosong tidak diubah; kode `OFF` mengosongkan shift |
 
-Catatan: UI Pola jadwal/Generate disembunyikan (route tetap ada). Penugasan manual (`source = manual`) menang atas pola.
+Catatan: UI Pola jadwal/Generate disembunyikan (route tetap ada). Penugasan manual (`source = manual`) menang atas pola. Perubahan jadwal dari impor mengantrekan perhitungan alasan `schedule` dan **tidak langsung mengubah** `attendance_daily`.
 
 #### 3. Calculate — tombol dan efek
 

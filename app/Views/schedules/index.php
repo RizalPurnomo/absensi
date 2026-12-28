@@ -127,6 +127,7 @@ $renderIndicator = static function (?array $indicator): string {
             <button class="btn btn-outline-success btn-sm" type="submit">Terapkan Default Hari</button>
         </form>
         <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#massAssignCard" aria-expanded="false" aria-controls="massAssignCard">Penugasan massal</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#importScheduleCard" aria-expanded="false" aria-controls="importScheduleCard">Template &amp; Import Excel</button>
     <?php endif; ?>
 </div>
 <?= $this->endSection() ?>
@@ -180,7 +181,121 @@ $renderIndicator = static function (?array $indicator): string {
     </div>
 </div>
 
+<?php
+$importErrors = session()->getFlashdata('import_errors');
+$importErrors = is_array($importErrors) ? $importErrors : [];
+?>
+<?php if ($canEdit && $importErrors !== []): ?>
+    <div class="alert alert-warning">
+        <div class="fw-semibold mb-1">Sebagian sel jadwal gagal diimpor</div>
+        <div class="small mb-2">Perbaiki baris/sel berikut lalu unggah ulang. Sel kosong di file tetap tidak mengubah jadwal.</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0">
+                <thead><tr><th>Baris</th><th>Pegawai</th><th>Tanggal</th><th>Pesan</th></tr></thead>
+                <tbody>
+                <?php foreach ($importErrors as $err): ?>
+                    <tr>
+                        <td><?= esc((string) ((int) ($err['line'] ?? 0))) ?></td>
+                        <td><?= esc((string) ($err['employee'] ?? '-')) ?></td>
+                        <td><?= esc((string) ($err['date'] ?? '-')) ?></td>
+                        <td><?= esc((string) ($err['message'] ?? '')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+<?php endif; ?>
+
 <?php if ($canEdit): ?>
+    <div class="collapse mb-3" id="importScheduleCard">
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header fw-semibold">1. Download Template Excel per Divisi</div>
+                    <div class="card-body">
+                        <form action="<?= site_url('schedules/template') ?>" method="get" id="templateDownloadForm">
+                            <div class="mb-3">
+                                <label class="form-label" for="template-month">Bulan template</label>
+                                <input class="form-control" id="template-month" name="month" type="month" value="<?= esc($month, 'attr') ?>" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="template-department">Divisi / Departemen</label>
+                                <select class="form-select" id="template-department" name="department_id" required>
+                                    <option value="">— Pilih divisi —</option>
+                                    <?php foreach ($departments as $department): ?>
+                                        <?php
+                                        $id    = (int) ($department['id'] ?? 0);
+                                        $code  = (string) ($department['code'] ?? '');
+                                        $name  = (string) ($department['name'] ?? '');
+                                        $label = trim($code . ' - ' . $name, ' -');
+                                        ?>
+                                        <option value="<?= esc((string) $id, 'attr') ?>"<?= $departmentId === $id ? ' selected' : '' ?>>
+                                            <?= esc($label) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <button class="btn btn-outline-primary" type="submit">Download Template Excel</button>
+                            <div class="form-text mt-2">
+                                Berisi pegawai aktif divisi tersebut pada bulan terpilih dengan jadwal existing, serta sheet <em>Referensi Shift</em> berisi kode shift aktif dan <code>OFF</code>.
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header fw-semibold">2. Upload &amp; Terapkan Jadwal</div>
+                    <div class="card-body">
+                        <form action="<?= site_url('schedules/import') ?>" method="post" enctype="multipart/form-data" id="importScheduleForm">
+                            <?= csrf_field() ?>
+                            <div class="row g-3">
+                                <div class="col-sm-5">
+                                    <label class="form-label" for="import-month">Bulan tujuan</label>
+                                    <input class="form-control" id="import-month" name="month" type="month" value="<?= esc($month, 'attr') ?>" required>
+                                </div>
+                                <div class="col-sm-7">
+                                    <label class="form-label" for="import-department">Divisi tujuan</label>
+                                    <select class="form-select" id="import-department" name="department_id" required>
+                                        <option value="">— Pilih divisi —</option>
+                                        <?php foreach ($departments as $department): ?>
+                                            <?php
+                                            $id    = (int) ($department['id'] ?? 0);
+                                            $code  = (string) ($department['code'] ?? '');
+                                            $name  = (string) ($department['name'] ?? '');
+                                            $label = trim($code . ' - ' . $name, ' -');
+                                            ?>
+                                            <option value="<?= esc((string) $id, 'attr') ?>"<?= $departmentId === $id ? ' selected' : '' ?>>
+                                                <?= esc($label) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label" for="schedule_file">File Excel (.xlsx, maks. 5 MB)</label>
+                                    <input class="form-control" id="schedule_file" name="schedule_file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                                    <div class="form-text">Sel kosong tidak diubah. Sel berisi kode shift mengganti (replace) jadwal lama termasuk hasil <em>Terapkan Default Hari</em>. Isi <code>OFF</code> untuk mengosongkan shift pada baris jadwal existing.</div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="form-check">
+                                        <input class="form-check-input" id="import_override_holiday" name="override_holiday" type="checkbox" value="1">
+                                        <label class="form-check-label" for="import_override_holiday">Izinkan shift non-OFF pada tanggal libur (<code>override_holiday</code>)</label>
+                                    </div>
+                                    <div class="form-text">Default tidak dicentang: shift non-OFF pada tanggal merah/libur akan ditolak per sel.</div>
+                                </div>
+                                <div class="col-12 d-flex flex-wrap align-items-center gap-2">
+                                    <button class="btn btn-primary" type="submit">Upload &amp; Terapkan</button>
+                                    <span class="small text-body-secondary">Hari yang berubah otomatis masuk antrian hitung ulang. Perubahan jadwal tidak menimpa baris terkunci/override.</span>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="card shadow-sm mb-3">
         <div class="card-body py-2">
             <div class="d-flex flex-wrap align-items-center gap-2">
@@ -571,6 +686,30 @@ $renderIndicator = static function (?array $indicator): string {
         button.addEventListener('click', () => paintCell(button, false));
     });
 
+    const importForm = document.getElementById('importScheduleForm');
+    if (importForm) {
+        importForm.addEventListener('submit', (event) => {
+            const monthInput = document.getElementById('import-month');
+            const deptSelect = document.getElementById('import-department');
+            const overrideBox = document.getElementById('import_override_holiday');
+            const deptLabel = deptSelect && deptSelect.selectedOptions.length > 0
+                ? deptSelect.selectedOptions[0].textContent.trim()
+                : '';
+            const monthValue = monthInput ? monthInput.value : '';
+            const overrideNote = overrideBox && overrideBox.checked
+                ? 'Opsi override libur AKTIF: shift non-OFF pada tanggal libur juga akan disimpan dengan penanda override.'
+                : 'Shift non-OFF pada tanggal libur akan DITOLAK (opsi override libur tidak dicentang).';
+
+            const confirmed = window.confirm(
+                'Terapkan jadwal dari Excel untuk ' + deptLabel + ' bulan ' + monthValue + '?\n\n'
+                + 'Sel berisi kode shift atau OFF akan mengganti (replace) jadwal yang sudah ada; sel kosong tidak diubah.\n'
+                + overrideNote + '\n\nLanjutkan upload?'
+            );
+            if (!confirmed) {
+                event.preventDefault();
+            }
+        });
+    }
 })();
 </script>
 <?php endif; ?>

@@ -134,6 +134,8 @@ $routes->group('schedules', ['filter' => ['auth', 'role:admin,hr']], static func
     $routes->post('/', 'ScheduleController::assign');
     $routes->post('paint', 'ScheduleController::paint');
     $routes->post('apply-defaults', 'ScheduleController::applyDefaults');
+    $routes->get('template', 'ScheduleController::template');
+    $routes->post('import', 'ScheduleController::import');
     $routes->post('generate', 'ScheduleController::generate');
 });
 
