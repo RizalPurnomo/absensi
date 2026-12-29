@@ -1,6 +1,8 @@
 ### 3.1 Gambaran umum
 
 ```text
+Klien API ──HTTPS (Bearer)──► ApiAuthFilter ──► Api\*Controller ──► Service ──┬──► laporan / master (baca)
+                                                                              └──► employee_exceptions (cuti ecuti) ──► calculation_queue
 Mesin Absen ──HTTP (ADMS)──► IclockController ──► AdmsService ──► raw_logs
                                                         │
                                     calculation_queue (employee_id, work_date)
@@ -15,7 +17,7 @@ Mesin Absen ──HTTP (ADMS)──► IclockController ──► AdmsService �
                                                        Summary Report ◄──┘
 ```
 
-Prinsip: endpoint ADMS hanya menyimpan data dan membalas cepat; semua perhitungan berjalan asinkron lewat antrian berbasis database (tanpa Redis). Sinkronisasi pegawai bersifat dua arah: mesin mengirim `USERINFO` yang disimpan sebagai `device_users` (T-031), aplikasi mengirim balik nama lewat antrian `device_commands` `DATA UPDATE USERINFO` yang diambil mesin pada `getrequest` (T-034). Kedua arah tidak pernah menimpa `employees.pin`; pemetaan memakai PIN sebagai kunci.
+Prinsip: endpoint ADMS dan API eksternal hanya menerima/menyajikan data dan membalas cepat; semua perhitungan berjalan asinkron lewat antrian berbasis database (tanpa Redis). Sinkronisasi pegawai bersifat dua arah: mesin mengirim `USERINFO` yang disimpan sebagai `device_users` (T-031), aplikasi mengirim balik nama lewat antrian `device_commands` `DATA UPDATE USERINFO` yang diambil mesin pada `getrequest` (T-034). Kedua arah tidak pernah menimpa `employees.pin`; pemetaan memakai PIN sebagai kunci. Integrasi API eksternal (T-043..T-046) memakai token Bearer per klien, scope, allowlist IP/CIDR, dan rate limit, dengan kontrak detail di `docs/API.md`.
 
 ### 3.2 Layer dan aturan dependensi
 
@@ -35,23 +37,26 @@ absensi/
 ├── AGENTS.md
 ├── docs/                         # semua dokumen paket ini + DECISIONS.md
 ├── app/
-│   ├── Commands/                 # spark: AttendanceCalculate, AttendanceNightly, ScheduleGenerate, DevicePullUsers, AdmsPrune
+│   ├── Commands/                 # spark: AttendanceCalculate, AttendanceNightly, ScheduleGenerate, DevicePullUsers, AdmsPrune, ApiCreateClient
 │   ├── Config/                   # Routes, Filters, Services (+ Attendance.php: default Policy)
 │   ├── Controllers/
 │   │   ├── Adms/IclockController.php
+│   │   ├── Api/                  # BaseApiController, ClientController (T-043); laporan & cuti menyusul
 │   │   ├── DeviceUserController.php  # halaman Pegawai Mesin (admin)
 │   │   ├── Master/               # Department, Employee, Holiday, Shift, Exception
 │   │   ├── Process/              # Schedule, Calculate
 │   │   └── Report/               # RawData, Attendance, Summary
+│   ├── Domain/Api/               # ApiAuthResult (T-043)
 │   ├── Domain/Attendance/        # Enum, value object, PunchResolver, AttendanceCalculator
 │   ├── Domain/Device/            # DeviceStatus, DeviceUserPushStatus, DeviceUserCreateResult
-│   ├── Filters/                  # AuthFilter, RoleFilter, AdmsDeviceFilter
+│   ├── Filters/                  # AuthFilter, RoleFilter, AdmsDeviceFilter, ApiAuthFilter
 │   ├── Libraries/Adms/           # AdmsParser, AdmsResponseBuilder, DeviceUserParser
+│   ├── Libraries/Api/            # ApiResponder (envelope JSON API)
 │   ├── Libraries/Spreadsheet/    # SimpleXlsx (baca/tulis .xlsx via ZipArchive + DOMXPath, tanpa paket eksternal)
 │   ├── Libraries/Schedule/       # DTO internal impor jadwal (ScheduleImportPayload)
 │   ├── Models/
 │   ├── Repositories/
-│   ├── Services/                 # AdmsService, DeviceUserService, EmployeeNameSyncService, UserService, ScheduleService, CalculationService, ReportService
+│   ├── Services/                 # AdmsService, ApiAuthService, DeviceUserService, EmployeeNameSyncService, UserService, ScheduleService, CalculationService, ReportService
 │   ├── Views/
 │   └── Database/{Migrations,Seeds}
 ├── tests/{unit,feature,_support/adms}
@@ -67,6 +72,8 @@ Pemrosesan antrian juga dapat dipicu langsung dari UI tanpa terminal: `POST /cal
 **Impor jadwal Excel (sinkron).** `ScheduleController::template()` dan `ScheduleController::import()` (admin/HR) didelegasikan ke `ScheduleService::buildImportTemplate()` dan `ScheduleService::importExcel()`. Kedua method berinteraksi dengan berkas `.xlsx` lewat `App\Libraries\Spreadsheet\SimpleXlsx` (baca sheet pertama via `xl/workbook.xml` + relasi, tulis multi-sheet dengan `inlineStr`, anti-XXE dan batas ukuran entri XML). Impor bersifat sinkron di dalam satu transaksi DB untuk baris yang lolos validasi: hanya tabel `schedules` yang di-upsert dan pasangan berubah dimasukkan ke `calculation_queue` (alasan `schedule`); perhitungan `attendance_daily` tetap berjalan asinkron lewat antrian di atas.
 
 **Antrian perintah mesin.** `DeviceService::insertCommand()` menyimpan teks perintah ke `device_commands`; `IclockController::getRequest()` mengambil yang tertua, menandai `sent`, dan membalas `C:<id>:<perintah>`. Balasan `devicecmd` mengubah status menjadi `done`/`failed`. Untuk update nama, `EmployeeNameSyncService` memilih baris `device_users` pada device aktif dengan PIN yang sama, memakai `employees.device_name` bila diisi jika tidak `employees.name`, lalu menulis `last_command_id` dan `push_status='queued'`. `AdmsService` meneruskan ack ke `DeviceUserService::markPushResult()` sehingga status per baris mengikuti hasil perintah. Teks perintah terpusat di `DeviceService::userUpdateCommand()`; `AdmsResponseBuilder` hanya membuang CR/LF agar TAB format tetap sampai ke mesin. Pemicu otomatis dibaca dari `settings.employee_name_sync` lewat `SettingRepository`, sedangkan aksi manual memanggil service yang sama dari `DeviceUserController`.
+
+**API integrasi eksternal (T-043..T-046).** Group `/api/v1` dikecualikan dari CSRF web dan login sesi, serta dilindungi filter `apiauth` (`ApiAuthFilter`) yang mendelegasikan pengecekan ke `ApiAuthService`: token Bearer dicocokkan sebagai `hash('sha256', $token)` terhadap `api_clients.token_hash` (indeks unik), lalu scope, allowlist IP/CIDR, dan rate limit per klien. `ApiResponder` menyatukan envelope `data`/`meta` dan `error` (termasuk header `X-Content-Type-Options: nosniff` pada penolakan awal). Command `php spark api:create-client` mencetak token acak sekali; database hanya menyimpan hash-nya. Pembacaan laporan (T-044) didelegasikan ke repository laporan yang sudah ada, sedangkan cuti dari ecuti (T-045) ditulis ke `employee_exceptions` lewat Service lalu mengantrekan hari terdampak ke `calculation_queue` — tidak pernah menimpa `attendance_daily` terkunci/manual override. Kontrak lengkap ada di `docs/API.md`.
 
 **Cron (Ubuntu).** Jalankan sebagai user web server:
 

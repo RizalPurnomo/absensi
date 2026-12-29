@@ -23,6 +23,16 @@ $routes->group('iclock', ['filter' => 'adms'], static function (RouteCollection 
     $routes->post('devicecmd', 'Adms\IclockController::deviceCmd');
 });
 
+/**
+ * API integrasi eksternal (T-043 fondasi; T-044 baca laporan; T-045 terima cuti).
+ *
+ * Tidak memakai login/CSRF; seluruh route dilindungi `apiauth` dengan token
+ * Bearer, allowlist IP, scope, dan rate limit (docs/API.md bagian 1).
+ */
+$routes->group('api/v1', ['filter' => 'apiauth'], static function (RouteCollection $routes): void {
+    $routes->add('me', 'Api\ClientController::me');
+});
+
 $routes->get('login', 'AuthController::showLogin');
 $routes->post('login', 'AuthController::login');
 

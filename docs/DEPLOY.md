@@ -21,11 +21,16 @@ Seluruh butir sudah diterapkan di kode dan diverifikasi pada T-030.
 - [x] **Output View di-escape.**
       Semua view memakai `esc()` untuk teks dan `esc(..., 'attr')` untuk atribut.
 - [x] **Form web memakai CSRF CI4.**
-      Filter `csrf` aktif global; hanya `iclock/*` yang dikecualikan.
+      Filter `csrf` aktif global; hanya `iclock/*` dan `api/*` yang dikecualikan
+      (keduanya memakai filter autentikasi khusus).
 - [x] **Endpoint `iclock/*` dilindungi pengganti kontrol akses.**
       `AdmsDeviceFilter` memeriksa IP (`adms.allowedIps`), pola SN, dan rate
       limit per SN (`adms.rateLimitPerMinute`, bawaan 120/menit). Body > 2 MB
       dibalas HTTP 413. Detail error hanya masuk log server.
+- [x] **Endpoint `api/*` dilindungi pengganti kontrol akses (T-043).**
+      `ApiAuthFilter` memeriksa token Bearer (hash SHA-256 terhadap `api_clients`),
+      scope, allowlist IP/CIDR per klien, dan rate limit per menit. Token mentah
+      hanya dicetak sekali saat provisioning dan tidak pernah dicatat ke log.
 - [x] **Password memakai `password_hash()`/`password_verify()`.**
       Seeder dan `AuthService` memakai `PASSWORD_DEFAULT`; tidak ada hash buatan
       sendiri. ID sesi dibuat ulang setelah login (anti session fixation).
@@ -202,6 +207,27 @@ sudo systemctl reload apache2
 curl -I https://absensi.example.com/login
 ```
 
+### Provisioning klien API eksternal (T-043)
+
+Buat satu kredensial per aplikasi pemanggil setelah `php spark migrate`:
+
+```bash
+php spark api:create-client kepegawaian "Aplikasi Kepegawaian" attendance:read 10.20.0.0/24 60
+php spark api:create-client ecuti "Aplikasi Ecuti" leaves:write 203.0.113.10 120
+```
+
+- Argumen: `<code> <name> <scopes> [allowedIps] [rateLimitPerMinute]`; scope yang dikenal: `attendance:read` dan `leaves:write`; bawaan rate limit 60 request/menit.
+- Simpan token 64-hex yang dicetak **sekali** di secret manager aplikasi klien; database hanya menyimpan `token_hash` SHA-256. Bila token hilang, buat klien/token baru (rotasi).
+- Batasi akses `/api/v1` di firewall atau vhost Apache ke IP aplikasi klien (selain `allowed_ips` di `api_clients`), dan wajibkan HTTPS.
+- Verifikasi identitas klien:
+
+```bash
+curl -i https://absensi.example.com/api/v1/me \
+  -H "Authorization: Bearer $API_TOKEN_KEPEGAWAIAN"
+```
+
+Kontrak lengkap (envelope JSON, error, endpoint laporan dan cuti terencana) ada di `docs/API.md`.
+
 ---
 
 ## 4. Cron
@@ -342,6 +368,8 @@ uji restore minimal sebulan sekali.
 | Rate limit ADMS per serial | `tests/feature/IclockControllerTest.php::testFilterAppliesRateLimitPerSerialNumber` |
 | Batas body 2 MB dan respons `ERROR` tanpa stack trace | `IclockControllerTest`, `tests/unit/AdmsParserTest.php` |
 | Header keamanan global | `tests/feature/SecurityHeadersTest.php` |
+| Autentikasi API Bearer, scope, IP/CIDR, rate limit, pengecualian CSRF `api/*` | `tests/feature/ApiAuthTest.php`, `tests/unit/ApiResponderTest.php` |
+| Provisioning token sekali tampil (`api:create-client`) | `tests/feature/ApiClientCommandTest.php` |
 | Retensi `adms_request_logs` | `tests/feature/AdmsPruneTest.php` |
 | Push 500 baris ATTLOG < 1 detik | `IclockControllerTest::testPushOfFiveHundredLinesCompletesWithinOneSecond` |
 | Dashboard < 2 detik | `tests/feature/DashboardServiceTest.php` dan `DashboardControllerTest.php` |

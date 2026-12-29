@@ -44,6 +44,21 @@ CREATE TABLE users (
   CONSTRAINT fk_users_department FOREIGN KEY (department_id) REFERENCES departments (id)
 );
 
+CREATE TABLE api_clients (                     -- kredensial API eksternal (T-043)
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  client_code VARCHAR(40) NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  token_hash CHAR(64) NOT NULL,                -- hash('sha256', token acak 64-hex); token mentah tidak disimpan
+  scopes VARCHAR(255) NOT NULL,                -- daftar scope dipisah koma: attendance:read, leaves:write
+  allowed_ips VARCHAR(255) NULL,               -- NULL/kosong = semua IP; '*' = semua; IP/CIDR dipisah koma
+  rate_limit_per_minute SMALLINT UNSIGNED NOT NULL DEFAULT 60, -- 0 = tanpa batas
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NULL,
+  UNIQUE KEY uq_api_clients_code (client_code),
+  UNIQUE KEY uq_api_clients_token_hash (token_hash)
+);
+
 -- ===== Device dan log =====
 CREATE TABLE devices (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -182,6 +197,8 @@ CREATE TABLE employee_exceptions (
   status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   approved_by INT UNSIGNED NULL,
   approved_at DATETIME NULL,
+  -- Terencana T-045: source VARCHAR(30) NULL DEFAULT NULL, external_id VARCHAR(64) NULL,
+  -- UNIQUE KEY uq_exceptions_source_external (source, external_id) untuk idempotensi cuti dari ecuti
   KEY idx_exceptions_employee_dates (employee_id, start_date, end_date),
   CONSTRAINT fk_exceptions_employee FOREIGN KEY (employee_id) REFERENCES employees (id),
   CONSTRAINT fk_exceptions_type FOREIGN KEY (exception_type_id) REFERENCES exception_types (id),

@@ -7,11 +7,13 @@ namespace Config;
 use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
 use App\Libraries\Adms\DeviceUserParser;
+use App\Libraries\Api\ApiResponder;
 use App\Domain\Attendance\AttendanceCalculator;
 use App\Domain\Attendance\PunchResolver;
 use App\Domain\Device\DevicePresence;
 use App\Models\UserModel;
 use App\Repositories\AdmsRepository;
+use App\Repositories\ApiClientRepository;
 use App\Repositories\AttendanceDailyRepository;
 use App\Repositories\AttendanceReportRepository;
 use App\Repositories\AuditLogRepository;
@@ -36,6 +38,7 @@ use App\Repositories\SummaryReportRepository;
 use App\Repositories\UserRepository;
 use App\Services\AdmsService;
 use App\Services\AdmsMaintenanceService;
+use App\Services\ApiAuthService;
 use App\Services\AttendanceReportService;
 use App\Services\AuditService;
 use App\Services\AuthService;
@@ -80,6 +83,54 @@ use CodeIgniter\Config\BaseService;
  */
 class Services extends BaseService
 {
+    /**
+     * Membuat akses data klien API eksternal.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ApiClientRepository repository tabel `api_clients`
+     */
+    public static function apiClientRepository(bool $getShared = true): ApiClientRepository
+    {
+        if ($getShared) {
+            return static::getSharedInstance('apiClientRepository');
+        }
+
+        return new ApiClientRepository(db_connect());
+    }
+
+    /**
+     * Membuat layanan autentikasi request API eksternal.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ApiAuthService layanan validasi token, IP, scope, dan rate limit
+     */
+    public static function apiAuthService(bool $getShared = true): ApiAuthService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('apiAuthService');
+        }
+
+        return new ApiAuthService(self::apiClientRepository(), self::cache());
+    }
+
+    /**
+     * Membuat pembentuk respons JSON API.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ApiResponder responder envelope JSON API
+     */
+    public static function apiResponder(bool $getShared = true): ApiResponder
+    {
+        if ($getShared) {
+            return static::getSharedInstance('apiResponder');
+        }
+
+        return new ApiResponder();
+    }
+
     /**
      * Membuat layanan autentikasi yang dipakai Controller dan Filter.
      *
