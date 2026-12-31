@@ -193,12 +193,13 @@ CREATE TABLE employee_exceptions (
   start_time TIME NULL,                        -- NULL = seharian; terisi = izin parsial (hanya jika start_date = end_date)
   end_time TIME NULL,
   reason VARCHAR(255) NULL,
+  source VARCHAR(30) NULL DEFAULT NULL,           -- 'ecuti' untuk cuti dari aplikasi ecuti; NULL = pengajuan web
+  external_id VARCHAR(64) NULL DEFAULT NULL,      -- ID unik pengajuan di ecuti; kunci idempotensi
   attachment_path VARCHAR(255) NULL,
   status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   approved_by INT UNSIGNED NULL,
   approved_at DATETIME NULL,
-  -- Terencana T-045: source VARCHAR(30) NULL DEFAULT NULL, external_id VARCHAR(64) NULL,
-  -- UNIQUE KEY uq_exceptions_source_external (source, external_id) untuk idempotensi cuti dari ecuti
+  UNIQUE KEY uq_exceptions_source_external (source, external_id),
   KEY idx_exceptions_employee_dates (employee_id, start_date, end_date),
   CONSTRAINT fk_exceptions_employee FOREIGN KEY (employee_id) REFERENCES employees (id),
   CONSTRAINT fk_exceptions_type FOREIGN KEY (exception_type_id) REFERENCES exception_types (id),

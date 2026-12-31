@@ -8,6 +8,7 @@ use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
 use App\Libraries\Adms\DeviceUserParser;
 use App\Libraries\Api\ApiResponder;
+use App\Services\Api\ApiLeaveService;
 use App\Services\Api\ApiReadService;
 use App\Domain\Attendance\AttendanceCalculator;
 use App\Domain\Attendance\PunchResolver;
@@ -149,6 +150,28 @@ class Services extends BaseService
             new EmployeeRepository(db_connect()),
             new AttendanceReportRepository(db_connect()),
             new RawLogRepository(db_connect()),
+        );
+    }
+
+    /**
+     * Membuat layanan penerimaan cuti dari aplikasi ecuti.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ApiLeaveService layanan kirim/ubah/batal cuti dan enqueue ulang
+     */
+    public static function apiLeaveService(bool $getShared = true): ApiLeaveService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('apiLeaveService');
+        }
+
+        $connection = db_connect();
+
+        return new ApiLeaveService(
+            new EmployeeExceptionRepository($connection),
+            self::calculationService(),
+            $connection,
         );
     }
 

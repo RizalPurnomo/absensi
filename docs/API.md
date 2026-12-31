@@ -5,7 +5,7 @@ Dokumen ini adalah acuan integrasi dua arah antara aplikasi absensi dengan:
 1. **Aplikasi kepegawaian** — mengambil data pegawai, Attendance Report, dan Raw Data dengan filter rentang tanggal serta pegawai.
 2. **Aplikasi ecuti** — mengirim pengajuan cuti (petugas, tanggal cuti, alasan cuti) agar tercatat sebagai `employee_exceptions` jenis `CUTI` dengan penanda sumber `ecuti`.
 
-Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi** dan **T-044 baca data & laporan** (sudah diterapkan), T-045 terima cuti, T-046 dokumentasi/verifikasi. Endpoint yang belum diterapkan diberi label **terencana** dan kontraknya menjadi acuan implementasi.
+Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi**, **T-044 baca data & laporan**, dan **T-045 terima cuti dari ecuti** (sudah diterapkan), T-046 dokumentasi/verifikasi. Endpoint yang belum diterapkan diberi label **terencana** dan kontraknya menjadi acuan implementasi.
 
 ---
 
@@ -82,8 +82,9 @@ Simpan token tersebut di secret manager aplikasi klien (`.env` klien), jangan di
 | 401 | `INVALID_API_TOKEN` | Header Bearer tidak ada/format salah, token tidak dikenal, atau klien nonaktif |
 | 403 | `INSUFFICIENT_SCOPE` | Klien tidak memiliki scope yang dibutuhkan route |
 | 403 | `IP_NOT_ALLOWED` | IP pemanggil di luar `allowed_ips` |
+| 404 | `NOT_FOUND` | Sumber daya yang dirujuk tidak ditemukan (mis. `external_id` saat batal cuti) |
 | 405 | `METHOD_NOT_ALLOWED` | Metode HTTP tidak didukung endpoint |
-| 422 | `VALIDATION_ERROR` | Parameter wajib/format/rentang tidak sah (`details` per field) |
+| 422 | `VALIDATION_ERROR` | Parameter wajib/format/rentang, pegawai/jenis cuti, atau tumpang tindih tidak sah (`details` per field) |
 | 429 | `RATE_LIMIT_EXCEEDED` | Batas request per menit terlampaui |
 | 500 | `INTERNAL_ERROR` | Gangguan internal; detail hanya di log server |
 
@@ -110,7 +111,7 @@ curl -i https://absensi.example.id/api/v1/me \
 
 ---
 
-## 2. Konvensi data untuk endpoint terencana
+## 2. Konvensi data untuk endpoint integrasi
 
 Ketentuan berikut dipakai konsisten oleh T-044 dan T-045 agar klien tidak perlu belajar format berbeda per endpoint.
 
@@ -123,9 +124,9 @@ Ketentuan berikut dipakai konsisten oleh T-044 dan T-045 agar klien tidak perlu 
 
 ---
 
-## 3. Arah 1 — Aplikasi kepegawaian mengambil data (terencana: T-044)
+## 3. Arah 1 — Aplikasi kepegawaian mengambil data (T-044)
 
-Semua endpoint berikut membutuhkan scope `attendance:read`.
+Semua endpoint berikut membutuhkan scope `attendance:read` dan hanya menerima `GET`; metode lain menghasilkan `405 METHOD_NOT_ALLOWED`.
 
 | Metode & path | Tujuan | Parameter utama |
 | ------------- | ------ | --------------- |
@@ -145,7 +146,7 @@ curl -G https://absensi.example.id/api/v1/attendance/report \
   --data-urlencode "per_page=500"
 ```
 
-Bentuk respons yang disepakati (kontrak T-044):
+Bentuk respons (keterangan mengikuti `AttendanceDescription`, yaitu kosong bila tepat waktu tanpa keterangan tambahan; tampilan web menampilkannya sebagai `-`):
 
 ```json
 {
@@ -163,7 +164,7 @@ Bentuk respons yang disepakati (kontrak T-044):
       "last_out": "2026-12-01 16:02:00",
       "punch_count": 2,
       "status": "HADIR",
-      "description": "Hadir",
+      "description": "",
       "exception_type_code": null,
       "late_minutes": 0,
       "early_leave_minutes": 0,
@@ -210,9 +211,9 @@ curl -G https://absensi.example.id/api/v1/raw-data \
 
 ---
 
-## 4. Arah 2 — Aplikasi ecuti mengirim cuti (terencana: T-045)
+## 4. Arah 2 — Aplikasi ecuti mengirim cuti (T-045)
 
-Endpoint berikut membutuhkan scope `leaves:write`. Cuti masuk ke `employee_exceptions` dengan `exception_types.code = 'CUTI'`, `status = 'approved'`, dan kolom sumber `source = 'ecuti'` serta `external_id` untuk idempotensi (asumsi T-045 menunggu konfirmasi pemilik proyek, lihat `docs/DECISIONS.md`).
+Endpoint berikut membutuhkan scope `leaves:write`. Cuti masuk ke `employee_exceptions` dengan `exception_types.code = 'CUTI'`, `status = 'approved'`, dan kolom sumber `source = 'ecuti'` serta `external_id` untuk idempotensi (asumsi T-045 telah dikonfirmasi, lihat `docs/DECISIONS.md`).
 
 ### 4.1 Kirim / perbarui cuti
 
@@ -221,15 +222,13 @@ Endpoint berikut membutuhkan scope `leaves:write`. Cuti masuk ke `employee_excep
 | Field | Wajib | Format / aturan |
 | ----- | ----- | --------------- |
 | `external_id` | Ya | ID unik pengajuan di ecuti (`VARCHAR(64)`); dipakai kunci idempotensi |
-| `employee_no` | Ya* | `employees.employee_no` (alternatif: `employee_id` atau `pin` — menunggu konfirmasi) |
+| `employee_no` | Ya | `employees.employee_no` (kunci pegawai yang disepakati) |
 | `start_date` | Ya | `Y-m-d` |
 | `end_date` | Ya | `Y-m-d`, `>= start_date` |
 | `start_time` | Tidak | `H:i`, hanya sah bila `start_date = end_date` (izin parsial) |
 | `end_time` | Tidak | `H:i`, wajib bila `start_time` diisi dan `end_time > start_time` |
 | `reason` | Ya | Alasan cuti, maksimal 255 karakter |
 | `leave_type` | Tidak | Dipetakan ke `exception_types.code` (`CUTI` bawaan) |
-
-\* Satu dari `employee_no` / `employee_id` / `pin` wajib diisi; prioritas penyelesaian ditetapkan di T-045 setelah konfirmasi.
 
 ```bash
 curl -X POST https://absensi.example.id/api/v1/leaves \
@@ -244,7 +243,7 @@ curl -X POST https://absensi.example.id/api/v1/leaves \
   }'
 ```
 
-Respons sukses (`201 Created` untuk baru, `200 OK` untuk pembaruan idempoten):
+Respons sukses (`201 Created` untuk baru, `200 OK` untuk pembaruan idempoten). Pengiriman ulang dengan `external_id` yang sama memperbarui baris yang ada (termasuk mengaktifkan kembali cuti yang pernah dibatalkan); tumpang tindih dengan exception approved lain milik pegawai yang sama ditolak 422 pada `start_date`:
 
 ```json
 {
@@ -275,7 +274,7 @@ curl -X POST https://absensi.example.id/api/v1/leaves/cancel \
   -d '{"external_id": "ECUTI-2026-00123"}'
 ```
 
-Respons: `{"data": {"external_id": "ECUTI-2026-00123", "status": "rejected"}}` (asumsi: status batal dipetakan ke `rejected`, lalu hari terdampak di-enqueue ulang; menunggu konfirmasi).
+Respons: `{"data": {"external_id": "ECUTI-2026-00123", "status": "rejected"}}` (status batal dipetakan ke `rejected`, lalu hari terdampak di-enqueue ulang). Pembatalan berulang idempoten (200), sedangkan `external_id` yang tidak ditemukan menghasilkan `404 NOT_FOUND`.
 
 ---
 
@@ -285,7 +284,7 @@ Respons: `{"data": {"external_id": "ECUTI-2026-00123", "status": "rejected"}}` (
 | ---- | ------- | ------ |
 | T-043 | Tabel `api_clients`, `ApiAuthFilter` (Bearer, hash SHA-256, scope, IP/CIDR, rate limit), pengecualian CSRF `api/*`, `ApiResponder`, `GET /api/v1/me`, command `api:create-client` | Selesai |
 | T-044 | Endpoint baca `employees`, `attendance/report`, `raw-data` dengan filter tanggal/pegawai, paginasi, scope `attendance:read` | Selesai |
-| T-045 | Endpoint `leaves` dan `leaves/cancel` dari ecuti ke `employee_exceptions` (`source = 'ecuti'`, `external_id`), enqueue ulang, scope `leaves:write` | Terencana |
+| T-045 | Endpoint `leaves` dan `leaves/cancel` dari ecuti ke `employee_exceptions` (`source = 'ecuti'`, `external_id`), enqueue ulang, scope `leaves:write` | Selesai |
 | T-046 | Uji integrasi end-to-end, dokumentasi final, dan verifikasi `composer test && composer analyse && composer fix` | Terencana |
 
-Asumsi untuk T-045 yang **masih menunggu konfirmasi** pemilik proyek (dicatat pula di `docs/DECISIONS.md`): (1) cuti dari ecuti langsung berstatus `approved`; (2) kunci pegawai memakai `employee_no` (atau `employee_id`); (3) pembatalan memakai endpoint `cancel` dengan status `rejected` + enqueue ulang; (4) penambahan kolom `source` dan `external_id` pada `employee_exceptions`.
+Asumsi untuk T-045 yang **telah dikonfirmasi pemilik proyek pada 2026-12-29** (dicatat pula di `docs/DECISIONS.md`): (1) cuti dari ecuti langsung berstatus `approved`; (2) kunci pegawai memakai `employee_no`; (3) pembatalan memakai endpoint `cancel` dengan status `rejected` + enqueue ulang; (4) penambahan kolom `source` dan `external_id` pada `employee_exceptions`.

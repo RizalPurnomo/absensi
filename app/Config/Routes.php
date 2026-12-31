@@ -36,6 +36,8 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
     $routes->add('employees', 'Api\ReadController::employees', ['filter' => 'apiauth:attendance.read']);
     $routes->add('attendance/report', 'Api\ReadController::attendanceReport', ['filter' => 'apiauth:attendance.read']);
     $routes->add('raw-data', 'Api\ReadController::rawData', ['filter' => 'apiauth:attendance.read']);
+    $routes->add('leaves', 'Api\LeavesController::create', ['filter' => 'apiauth:leaves.write']);
+    $routes->add('leaves/cancel', 'Api\LeavesController::cancel', ['filter' => 'apiauth:leaves.write']);
 });
 
 $routes->get('login', 'AuthController::showLogin');

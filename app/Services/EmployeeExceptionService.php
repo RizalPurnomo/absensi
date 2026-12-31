@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\EmployeeException\AffectedDates;
 use App\Domain\EmployeeException\EmployeeExceptionDeleteResult;
 use App\Domain\EmployeeException\EmployeeExceptionSaveResult;
 use App\Domain\EmployeeException\EmployeeExceptionStatusResult;
+use App\Domain\EmployeeException\ExceptionOverlap;
 use App\Repositories\EmployeeExceptionRepository;
 use DateTimeImmutable;
 
@@ -470,7 +472,7 @@ final class EmployeeExceptionService
             return false;
         }
 
-        if ($this->timeToMinutes($startTime) >= $this->timeToMinutes($endTime)) {
+        if ($startTime >= $endTime) {
             return false;
         }
 
@@ -497,31 +499,7 @@ final class EmployeeExceptionService
     ): bool {
         $rows = $this->repository->findApprovedOverlaps($employeeId, $startDate, $endDate, $excludeId);
 
-        foreach ($rows as $row) {
-            $existingStartDate = (string) $row['start_date'];
-            $existingEndDate   = (string) $row['end_date'];
-            $existingStartTime = is_string($row['start_time'] ?? null) ? $row['start_time'] : null;
-            $existingEndTime   = is_string($row['end_time'] ?? null) ? $row['end_time'] : null;
-
-            $existingIsFullDay = $existingStartDate !== $existingEndDate
-                || $existingStartTime === null
-                || $existingEndTime === null;
-
-            if ($existingIsFullDay || $partial['start_time'] === null || $partial['end_time'] === null) {
-                return true;
-            }
-
-            $existingStart = $this->timeToMinutes($existingStartTime);
-            $existingEnd   = $this->timeToMinutes($existingEndTime);
-            $newStart      = $this->timeToMinutes($partial['start_time']);
-            $newEnd        = $this->timeToMinutes($partial['end_time']);
-
-            if ($newStart < $existingEnd && $newEnd > $existingStart) {
-                return true;
-            }
-        }
-
-        return false;
+        return ExceptionOverlap::exists($rows, $partial);
     }
 
     /**
@@ -556,44 +534,13 @@ final class EmployeeExceptionService
      */
     private function enqueueExisting(array $row, DateTimeImmutable $now): void
     {
-        $pairs = $this->dateRangePairs(
+        $pairs = AffectedDates::pairs(
             (int) $row['employee_id'],
             (string) $row['start_date'],
             (string) $row['end_date'],
         );
 
         $this->calculation->enqueueMany($pairs, CalculationService::REASON_EXCEPTION, $now);
-    }
-
-    /**
-     * Menyusun pasangan pegawai-tanggal untuk seluruh rentang inklusif.
-     *
-     * @param int    $employeeId ID pegawai
-     * @param string $startDate  tanggal mulai `Y-m-d`
-     * @param string $endDate    tanggal selesai `Y-m-d`
-     *
-     * @return list<array{employee_id: int, work_date: string}> pasangan unik
-     */
-    private function dateRangePairs(int $employeeId, string $startDate, string $endDate): array
-    {
-        $cursor = DateTimeImmutable::createFromFormat(self::DATE_INPUT_FORMAT, $startDate);
-        $stop   = DateTimeImmutable::createFromFormat(self::DATE_INPUT_FORMAT, $endDate);
-
-        if (! $cursor instanceof DateTimeImmutable || ! $stop instanceof DateTimeImmutable) {
-            return [];
-        }
-
-        $pairs = [];
-
-        while ($cursor <= $stop) {
-            $pairs[] = [
-                'employee_id' => $employeeId,
-                'work_date'   => $cursor->format(self::DATE_OUTPUT_FORMAT),
-            ];
-            $cursor = $cursor->modify('+1 day');
-        }
-
-        return $pairs;
     }
 
     /**
@@ -631,20 +578,6 @@ final class EmployeeExceptionService
         }
 
         return $time->format(self::TIME_OUTPUT_FORMAT);
-    }
-
-    /**
-     * Mengubah jam `H:i` atau `H:i:s` menjadi jumlah menit sejak tengah malam.
-     *
-     * @param string $time jam dalam format `H:i` atau `H:i:s`
-     *
-     * @return int jumlah menit
-     */
-    private function timeToMinutes(string $time): int
-    {
-        $parts = explode(':', $time);
-
-        return (int) $parts[0] * 60 + (int) ($parts[1] ?? 0);
     }
 
     /**

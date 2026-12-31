@@ -95,6 +95,71 @@ final class EmployeeExceptionRepository
     }
 
     /**
+     * Mencari satu pengajuan berdasarkan sumber eksternal dan ID eksternalnya.
+     *
+     * Dipakai idempotensi cuti ecuti (`source = 'ecuti'`, `external_id`).
+     *
+     * @param string $source     penanda sumber, misalnya `ecuti`
+     * @param string $externalId ID pengajuan di sistem eksternal
+     *
+     * @return array<string, mixed>|null baris pengajuan, atau null bila tidak ada
+     */
+    public function findBySourceExternal(string $source, string $externalId): ?array
+    {
+        $row = $this->db->table('employee_exceptions x')
+            ->select(
+                'x.id, x.employee_id, x.exception_type_id, x.start_date, x.end_date, '
+                . 'x.start_time, x.end_time, x.reason, x.status, x.source, x.external_id, '
+                . 't.code AS type_code',
+                false,
+            )
+            ->join('exception_types t', 't.id = x.exception_type_id')
+            ->where('x.source', $source)
+            ->where('x.external_id', $externalId)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Mencari ID pegawai berdasarkan nomor pegawai yang dipakai ecuti.
+     *
+     * @param string $employeeNo nilai `employees.employee_no`
+     *
+     * @return int|null ID pegawai, atau null bila tidak ditemukan
+     */
+    public function findEmployeeIdByNo(string $employeeNo): ?int
+    {
+        $row = $this->db->table('employees')
+            ->select('id')
+            ->where('employee_no', $employeeNo)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (int) $row['id'];
+    }
+
+    /**
+     * Mencari ID jenis exception aktif berdasarkan kodenya.
+     *
+     * @param string $code nilai `exception_types.code`
+     *
+     * @return int|null ID jenis aktif, atau null bila tidak ditemukan
+     */
+    public function findActiveTypeIdByCode(string $code): ?int
+    {
+        $row = $this->db->table('exception_types')
+            ->select('id')
+            ->where('code', $code)
+            ->where('is_active', 1)
+            ->get(1)
+            ->getRowArray();
+
+        return $row === null ? null : (int) $row['id'];
+    }
+
+    /**
      * Mengambil ID departemen pegawai untuk validasi wewenang supervisor.
      *
      * @param int $employeeId ID pegawai
