@@ -14,9 +14,11 @@ use Config\Services;
 /**
  * Melindungi endpoint `/api/v1/*` dengan token API, bukan sesi web dan CSRF.
  *
- * Argumen filter berisi scope yang dibutuhkan route, misalnya
- * `apiauth:attendance:read`. Endpoint API dikecualikan dari CSRF sehingga
- * autentikasi ini menjadi pengganti kontrol aksesnya.
+ * Argumen filter berisi scope yang dibutuhkan route. Karena `Filters::getCleanName()`
+ * memotong argumen pada titik dua pertama, titik dua pada scope ditulis sebagai
+ * titik, misalnya `apiauth:attendance.read` untuk scope `attendance:read`.
+ * Endpoint API dikecualikan dari CSRF sehingga autentikasi ini menjadi pengganti
+ * kontrol aksesnya.
  *
  * Aturan bisnis: docs/API.md bagian 1.
  */
@@ -26,7 +28,7 @@ final class ApiAuthFilter implements FilterInterface
      * Mengautentikasi request sebelum diteruskan ke controller.
      *
      * @param RequestInterface  $request   request yang sedang diproses
-     * @param list<string>|null $arguments argumen pertama berupa scope yang dibutuhkan
+     * @param list<string>|null $arguments scope yang dibutuhkan (titik mewakili titik dua)
      *
      * @return ResponseInterface|null respons JSON penolakan, atau null bila diizinkan
      */
@@ -36,8 +38,10 @@ final class ApiAuthFilter implements FilterInterface
             return null;
         }
 
-        $requiredScope = is_array($arguments) && isset($arguments[0]) ? (string) $arguments[0] : '';
-        $result        = Services::apiAuthService()->authenticate($request, $requiredScope);
+        $requiredScope = is_array($arguments) && $arguments !== []
+            ? str_replace('.', ':', implode(':', $arguments))
+            : '';
+        $result = Services::apiAuthService()->authenticate($request, $requiredScope);
 
         if ($result->isAuthenticated) {
             return null;

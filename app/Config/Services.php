@@ -8,6 +8,7 @@ use App\Libraries\Adms\AdmsParser;
 use App\Libraries\Adms\AdmsResponseBuilder;
 use App\Libraries\Adms\DeviceUserParser;
 use App\Libraries\Api\ApiResponder;
+use App\Services\Api\ApiReadService;
 use App\Domain\Attendance\AttendanceCalculator;
 use App\Domain\Attendance\PunchResolver;
 use App\Domain\Device\DevicePresence;
@@ -129,6 +130,26 @@ class Services extends BaseService
         }
 
         return new ApiResponder();
+    }
+
+    /**
+     * Membuat layanan baca data dan laporan untuk endpoint API kepegawaian.
+     *
+     * @param bool $getShared true untuk memakai instance bersama
+     *
+     * @return ApiReadService layanan baca master, Attendance Report, dan Raw Data
+     */
+    public static function apiReadService(bool $getShared = true): ApiReadService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('apiReadService');
+        }
+
+        return new ApiReadService(
+            new EmployeeRepository(db_connect()),
+            new AttendanceReportRepository(db_connect()),
+            new RawLogRepository(db_connect()),
+        );
     }
 
     /**

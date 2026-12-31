@@ -19,8 +19,9 @@ use CodeIgniter\Database\BaseConnection;
 final class RawLogRepository
 {
     /** Kolom laporan beserta data mesin, pegawai, dan nama tarikan mesin. */
-    private const REPORT_COLUMNS = 'r.id, r.device_id, r.pin, r.punch_time, r.verify_type, '
-        . 'r.received_at, d.name AS device_name, d.serial_number, d.status AS device_status, '
+    private const REPORT_COLUMNS = 'r.id, r.device_id, r.pin, r.employee_id, r.punch_time, '
+        . 'r.status_code, r.verify_type, r.work_code, r.received_at, '
+        . 'd.name AS device_name, d.serial_number, d.status AS device_status, '
         . 'e.employee_no, e.name AS employee_name, du.name AS device_user_name';
 
     /**

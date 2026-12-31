@@ -5,7 +5,7 @@ Dokumen ini adalah acuan integrasi dua arah antara aplikasi absensi dengan:
 1. **Aplikasi kepegawaian** — mengambil data pegawai, Attendance Report, dan Raw Data dengan filter rentang tanggal serta pegawai.
 2. **Aplikasi ecuti** — mengirim pengajuan cuti (petugas, tanggal cuti, alasan cuti) agar tercatat sebagai `employee_exceptions` jenis `CUTI` dengan penanda sumber `ecuti`.
 
-Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi** (sudah diterapkan), T-044 baca data & laporan, T-045 terima cuti, T-046 dokumentasi/verifikasi. Endpoint yang belum diterapkan diberi label **terencana** dan kontraknya menjadi acuan implementasi.
+Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi** dan **T-044 baca data & laporan** (sudah diterapkan), T-045 terima cuti, T-046 dokumentasi/verifikasi. Endpoint yang belum diterapkan diberi label **terencana** dan kontraknya menjadi acuan implementasi.
 
 ---
 
@@ -18,7 +18,7 @@ Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autent
 | Autentikasi | Header `Authorization: Bearer <token>` per klien; skema `Bearer` tidak sensitif huruf besar/kecil |
 | Penyimpanan token | Database hanya menyimpan `token_hash = hash('sha256', $token)` (`CHAR(64)`, unik); token mentah 64-hex acak hanya dicetak sekali saat provisioning |
 | Provisioning | `php spark api:create-client <code> <name> <scopes> [allowedIps] [rateLimitPerMinute]` |
-| Otorisasi | Scope per klien: `attendance:read` (baca data/laporan), `leaves:write` (kirim cuti) |
+| Otorisasi | Scope per klien: `attendance:read` (baca data/laporan), `leaves:write` (kirim cuti); pada argumen filter route, titik dua scope ditulis sebagai titik karena CI4 memotong argumen pada `:`, misalnya `apiauth:attendance.read` |
 | Pembatasan akses | Allowlist IP/CIDR per klien (`allowed_ips`; `NULL`/kosong = semua IP, `*` = semua IP, koma untuk beberapa entri IPv4/IPv6) |
 | Rate limit | Jendela tetap 60 detik per `client_id`, bawaan 60 request/menit (`rate_limit_per_minute`); respons ke-lembau+1 = HTTP 429 |
 | CSRF | Seluruh `api/*` dikecualikan dari filter CSRF CI4 (mesin dan klien eksternal tidak memiliki token CSRF); pengganti kontrol akses adalah `ApiAuthFilter` (`apiauth`) |
@@ -284,7 +284,7 @@ Respons: `{"data": {"external_id": "ECUTI-2026-00123", "status": "rejected"}}` (
 | Task | Lingkup | Status |
 | ---- | ------- | ------ |
 | T-043 | Tabel `api_clients`, `ApiAuthFilter` (Bearer, hash SHA-256, scope, IP/CIDR, rate limit), pengecualian CSRF `api/*`, `ApiResponder`, `GET /api/v1/me`, command `api:create-client` | Selesai |
-| T-044 | Endpoint baca `employees`, `attendance/report`, `raw-data` dengan filter tanggal/pegawai, paginasi, scope `attendance:read` | Terencana |
+| T-044 | Endpoint baca `employees`, `attendance/report`, `raw-data` dengan filter tanggal/pegawai, paginasi, scope `attendance:read` | Selesai |
 | T-045 | Endpoint `leaves` dan `leaves/cancel` dari ecuti ke `employee_exceptions` (`source = 'ecuti'`, `external_id`), enqueue ulang, scope `leaves:write` | Terencana |
 | T-046 | Uji integrasi end-to-end, dokumentasi final, dan verifikasi `composer test && composer analyse && composer fix` | Terencana |
 

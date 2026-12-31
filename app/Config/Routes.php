@@ -27,10 +27,15 @@ $routes->group('iclock', ['filter' => 'adms'], static function (RouteCollection 
  * API integrasi eksternal (T-043 fondasi; T-044 baca laporan; T-045 terima cuti).
  *
  * Tidak memakai login/CSRF; seluruh route dilindungi `apiauth` dengan token
- * Bearer, allowlist IP, scope, dan rate limit (docs/API.md bagian 1).
+ * Bearer, allowlist IP, scope, dan rate limit (docs/API.md bagian 1). Scope
+ * dinyatakan dengan titik pengganti titik dua karena CI4 memotong argumen filter
+ * pada titik dua pertama, misalnya `apiauth:attendance.read`.
  */
-$routes->group('api/v1', ['filter' => 'apiauth'], static function (RouteCollection $routes): void {
-    $routes->add('me', 'Api\ClientController::me');
+$routes->group('api/v1', static function (RouteCollection $routes): void {
+    $routes->add('me', 'Api\ClientController::me', ['filter' => 'apiauth']);
+    $routes->add('employees', 'Api\ReadController::employees', ['filter' => 'apiauth:attendance.read']);
+    $routes->add('attendance/report', 'Api\ReadController::attendanceReport', ['filter' => 'apiauth:attendance.read']);
+    $routes->add('raw-data', 'Api\ReadController::rawData', ['filter' => 'apiauth:attendance.read']);
 });
 
 $routes->get('login', 'AuthController::showLogin');

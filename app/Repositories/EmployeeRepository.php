@@ -28,17 +28,18 @@ final class EmployeeRepository
     /**
      * Menghitung jumlah pegawai yang cocok dengan pencarian dan filter.
      *
-     * @param string $search       kata kunci nomor pegawai, PIN, NIK, atau nama
-     * @param string $status       `active`, `inactive`, atau string kosong untuk semua
-     * @param int    $departmentId ID departemen, atau 0 untuk semua
+     * @param string   $search       kata kunci nomor pegawai, PIN, NIK, atau nama
+     * @param string   $status       `active`, `inactive`, atau string kosong untuk semua
+     * @param int      $departmentId ID departemen, atau 0 untuk semua
+     * @param list<int> $employeeIds daftar ID pegawai, atau kosong untuk semua
      *
      * @return int jumlah pegawai
      */
-    public function countAll(string $search, string $status, int $departmentId): int
+    public function countAll(string $search, string $status, int $departmentId, array $employeeIds = []): int
     {
         $builder = $this->db->table('employees e')
             ->join('departments d', 'd.id = e.department_id', 'left');
-        $this->applyFilters($builder, $search, $status, $departmentId);
+        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds);
 
         return $builder->countAllResults();
     }
@@ -46,11 +47,12 @@ final class EmployeeRepository
     /**
      * Mengambil satu halaman pegawai beserta kode dan nama departemen.
      *
-     * @param string $search       kata kunci, atau string kosong
-     * @param string $status       `active`, `inactive`, atau string kosong
-     * @param int    $departmentId ID departemen, atau 0 untuk semua
-     * @param int    $limit        jumlah baris maksimum
-     * @param int    $offset       jumlah baris yang dilewati
+     * @param string   $search       kata kunci, atau string kosong
+     * @param string   $status       `active`, `inactive`, atau string kosong
+     * @param int      $departmentId ID departemen, atau 0 untuk semua
+     * @param int      $limit        jumlah baris maksimum
+     * @param int      $offset       jumlah baris yang dilewati
+     * @param list<int> $employeeIds daftar ID pegawai, atau kosong untuk semua
      *
      * @return list<array<string, mixed>> baris pegawai terurut berdasarkan nama
      */
@@ -60,6 +62,7 @@ final class EmployeeRepository
         int $departmentId,
         int $limit,
         int $offset,
+        array $employeeIds = [],
     ): array {
         $builder = $this->db->table('employees e')
             ->select(
@@ -70,7 +73,7 @@ final class EmployeeRepository
             )
             ->join('departments d', 'd.id = e.department_id', 'left');
 
-        $this->applyFilters($builder, $search, $status, $departmentId);
+        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds);
 
         $rows = $builder
             ->orderBy('e.name', 'ASC')
@@ -370,12 +373,14 @@ final class EmployeeRepository
      * @param string                                    $search       kata kunci, atau string kosong
      * @param string                                    $status       `active`, `inactive`, atau string kosong
      * @param int                                       $departmentId ID departemen, atau 0 untuk semua
+     * @param list<int>                                  $employeeIds  daftar ID pegawai, atau kosong
      */
     private function applyFilters(
         BaseBuilder $builder,
         string $search,
         string $status,
         int $departmentId,
+        array $employeeIds = [],
     ): void {
         $keyword = trim($search);
 
@@ -396,6 +401,10 @@ final class EmployeeRepository
 
         if ($departmentId > 0) {
             $builder->where('e.department_id', $departmentId);
+        }
+
+        if ($employeeIds !== []) {
+            $builder->whereIn('e.id', $employeeIds);
         }
     }
 }

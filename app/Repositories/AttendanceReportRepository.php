@@ -35,11 +35,12 @@ final class AttendanceReportRepository
         . ')';
 
     /** Kolom laporan beserta relasi pegawai, departemen, shift, dan exception. */
-    private const REPORT_COLUMNS = 'a.id, a.employee_id, a.work_date, a.first_in, a.last_out, '
-        . 'a.status, a.late_minutes, a.early_leave_minutes, a.work_minutes, a.overtime_minutes, '
+    private const REPORT_COLUMNS = 'a.id, a.employee_id, a.work_date, a.shift_start, a.shift_end, '
+        . 'a.first_in, a.last_out, a.punch_count, a.status, a.late_minutes, a.early_leave_minutes, '
+        . 'a.work_minutes, a.overtime_minutes, a.is_manual_override, a.is_locked, '
         . 'e.employee_no, e.name AS employee_name, d.code AS department_code, '
-        . 'd.name AS department_name, s.code AS shift_code, et.name AS exception_name, '
-        . self::HOLIDAY_NAME . ' AS holiday_name';
+        . 'd.name AS department_name, s.code AS shift_code, et.code AS exception_type_code, '
+        . 'et.name AS exception_name, ' . self::HOLIDAY_NAME . ' AS holiday_name';
 
     /**
      * @param BaseConnection<mixed, mixed> $db koneksi database aplikasi
