@@ -5,7 +5,7 @@ Dokumen ini adalah acuan integrasi dua arah antara aplikasi absensi dengan:
 1. **Aplikasi kepegawaian** — mengambil data pegawai, Attendance Report, dan Raw Data dengan filter rentang tanggal serta pegawai.
 2. **Aplikasi ecuti** — mengirim pengajuan cuti (petugas, tanggal cuti, alasan cuti) agar tercatat sebagai `employee_exceptions` jenis `CUTI` dengan penanda sumber `ecuti`.
 
-Implementasi berlangsung bertahap sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi**, **T-044 baca data & laporan**, dan **T-045 terima cuti dari ecuti** (sudah diterapkan), T-046 dokumentasi/verifikasi. Endpoint yang belum diterapkan diberi label **terencana** dan kontraknya menjadi acuan implementasi.
+Implementasi seluruh kontrak ini telah selesai sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi**, **T-044 baca data & laporan**, **T-045 terima cuti dari ecuti**, dan **T-046 verifikasi integrasi end-to-end**. Semua endpoint pada dokumen ini sudah diterapkan dan diuji.
 
 ---
 
@@ -285,6 +285,10 @@ Respons: `{"data": {"external_id": "ECUTI-2026-00123", "status": "rejected"}}` (
 | T-043 | Tabel `api_clients`, `ApiAuthFilter` (Bearer, hash SHA-256, scope, IP/CIDR, rate limit), pengecualian CSRF `api/*`, `ApiResponder`, `GET /api/v1/me`, command `api:create-client` | Selesai |
 | T-044 | Endpoint baca `employees`, `attendance/report`, `raw-data` dengan filter tanggal/pegawai, paginasi, scope `attendance:read` | Selesai |
 | T-045 | Endpoint `leaves` dan `leaves/cancel` dari ecuti ke `employee_exceptions` (`source = 'ecuti'`, `external_id`), enqueue ulang, scope `leaves:write` | Selesai |
-| T-046 | Uji integrasi end-to-end, dokumentasi final, dan verifikasi `composer test && composer analyse && composer fix` | Terencana |
+| T-046 | Uji integrasi end-to-end, dokumentasi final, dan verifikasi `composer test && composer analyse && composer fix` | Selesai |
 
 Asumsi untuk T-045 yang **telah dikonfirmasi pemilik proyek pada 2026-12-29** (dicatat pula di `docs/DECISIONS.md`): (1) cuti dari ecuti langsung berstatus `approved`; (2) kunci pegawai memakai `employee_no`; (3) pembatalan memakai endpoint `cancel` dengan status `rejected` + enqueue ulang; (4) penambahan kolom `source` dan `external_id` pada `employee_exceptions`.
+
+### 5.1 Verifikasi integrasi end-to-end (T-046)
+
+Rantai penuh diuji di `tests/feature/ApiIntegrationEndToEndTest.php`: provisioning dua klien lewat `api:create-client` → `GET /api/v1/me` → baca `/employees`, `/attendance/report`, `/raw-data` → kirim/ubah/batal cuti ecuti → pemrosesan `calculation_queue` oleh `CalculationService::processBatch()` → baca ulang Attendance Report oleh kepegawaian. Pemeriksaan mencakup pemisahan scope, status `EXCEPTION`/keterangan `Cuti` saat cuti aktif, kembalinya status `HADIR` setelah batal, serta jaminan `raw_logs` dan baris `attendance_daily` `is_locked = 1` tidak berubah.

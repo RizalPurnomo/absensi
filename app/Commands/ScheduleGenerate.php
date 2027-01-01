@@ -194,6 +194,9 @@ final class ScheduleGenerate extends BaseCommand
     /**
      * Mengambil nilai opsi dari parameter command.
      *
+     * Mendukung bentuk `--name value` (dipakai parser `command()`) dan
+     * `--name=value` (dipakai beberapa pemanggil CLI) agar hasil keduanya sama.
+     *
      * @param array<array-key, string|null> $params opsi command
      * @param string                        $name   nama opsi tanpa tanda hubung
      *
@@ -202,6 +205,17 @@ final class ScheduleGenerate extends BaseCommand
     private function option(array $params, string $name): ?string
     {
         $value = $params[$name] ?? CLI::getOption($name);
+
+        if (! is_string($value)) {
+            $prefix = $name . '=';
+
+            foreach ($params as $key => $candidate) {
+                if (is_string($key) && str_starts_with($key, $prefix)) {
+                    $value = substr($key, strlen($prefix));
+                    break;
+                }
+            }
+        }
 
         if (! is_string($value)) {
             return null;

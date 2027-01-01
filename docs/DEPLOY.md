@@ -226,7 +226,33 @@ curl -i https://absensi.example.com/api/v1/me \
   -H "Authorization: Bearer $API_TOKEN_KEPEGAWAIAN"
 ```
 
-Kontrak lengkap (envelope JSON, error, endpoint laporan dan cuti terencana) ada di `docs/API.md`.
+Kontrak lengkap (envelope JSON, error, daftar endpoint dan contoh payload) ada di `docs/API.md`.
+
+### Verifikasi alur integrasi setelah deploy (T-046)
+
+Setelah provisioning kedua klien dan cron `attendance:calculate` berjalan, periksa dua arah integrasi:
+
+```bash
+# Arah kepegawaian: identitas, master, laporan, dan tap mentah
+curl -fsS -H "Authorization: Bearer $API_TOKEN_KEPEGAWAIAN" https://absensi.example.com/api/v1/me
+curl -fsS -G -H "Authorization: Bearer $API_TOKEN_KEPEGAWAIAN" \
+  https://absensi.example.com/api/v1/attendance/report \
+  --data-urlencode "start_date=2026-12-01" --data-urlencode "end_date=2026-12-31" \
+  --data-urlencode "per_page=500"
+curl -fsS -G -H "Authorization: Bearer $API_TOKEN_KEPEGAWAIAN" \
+  https://absensi.example.com/api/v1/raw-data \
+  --data-urlencode "start_date=2026-12-01" --data-urlencode "end_date=2026-12-31"
+
+# Arah ecuti: kirim cuti, tunggu antrian kalkulasi habis, lalu baca ulang laporan
+curl -fsS -X POST -H "Authorization: Bearer $API_TOKEN_ECUTI" -H "Content-Type: application/json" \
+  https://absensi.example.com/api/v1/leaves \
+  -d '{"external_id":"ECUTI-2026-00123","employee_no":"PEG-0012","start_date":"2026-12-21","end_date":"2026-12-23","reason":"Cuti tahunan"}'
+curl -fsS -X POST -H "Authorization: Bearer $API_TOKEN_ECUTI" -H "Content-Type: application/json" \
+  https://absensi.example.com/api/v1/leaves/cancel \
+  -d '{"external_id":"ECUTI-2026-00123"}'
+```
+
+Pastikan baris cuti muncul sebagai `status = "EXCEPTION"` dengan `exception_type_code = "CUTI"` pada Attendance Report setelah antrian diproses, lalu kembali ke status semula setelah pembatalan; tap di Raw Data tetap utuh dan baris `attendance_daily` terkunci/manual override tidak ditimpa.
 
 ---
 
@@ -370,6 +396,7 @@ uji restore minimal sebulan sekali.
 | Header keamanan global | `tests/feature/SecurityHeadersTest.php` |
 | Autentikasi API Bearer, scope, IP/CIDR, rate limit, pengecualian CSRF `api/*` | `tests/feature/ApiAuthTest.php`, `tests/unit/ApiResponderTest.php` |
 | Provisioning token sekali tampil (`api:create-client`) | `tests/feature/ApiClientCommandTest.php` |
+| Integrasi penuh kepegawaian + ecuti, scope, kalkulasi ulang, dan pengamanan tap/baris terkunci | `tests/feature/ApiIntegrationEndToEndTest.php`, `tests/feature/ApiReadEndpointsTest.php`, `tests/feature/ApiLeaveEndpointsTest.php` |
 | Retensi `adms_request_logs` | `tests/feature/AdmsPruneTest.php` |
 | Push 500 baris ATTLOG < 1 detik | `IclockControllerTest::testPushOfFiveHundredLinesCompletesWithinOneSecond` |
 | Dashboard < 2 detik | `tests/feature/DashboardServiceTest.php` dan `DashboardControllerTest.php` |
