@@ -28,18 +28,19 @@ final class EmployeeRepository
     /**
      * Menghitung jumlah pegawai yang cocok dengan pencarian dan filter.
      *
-     * @param string   $search       kata kunci nomor pegawai, PIN, NIK, atau nama
-     * @param string   $status       `active`, `inactive`, atau string kosong untuk semua
-     * @param int      $departmentId ID departemen, atau 0 untuk semua
-     * @param list<int> $employeeIds daftar ID pegawai, atau kosong untuk semua
+     * @param string       $search       kata kunci nomor pegawai, PIN, NIK, atau nama
+     * @param string       $status       `active`, `inactive`, atau string kosong untuk semua
+     * @param int          $departmentId ID departemen, atau 0 untuk semua
+     * @param list<int>    $employeeIds  daftar ID pegawai, atau kosong untuk semua
+     * @param list<string> $employeeNos  daftar nomor pegawai, atau kosong untuk semua
      *
      * @return int jumlah pegawai
      */
-    public function countAll(string $search, string $status, int $departmentId, array $employeeIds = []): int
+    public function countAll(string $search, string $status, int $departmentId, array $employeeIds = [], array $employeeNos = []): int
     {
         $builder = $this->db->table('employees e')
             ->join('departments d', 'd.id = e.department_id', 'left');
-        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds);
+        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds, $employeeNos);
 
         return $builder->countAllResults();
     }
@@ -47,12 +48,13 @@ final class EmployeeRepository
     /**
      * Mengambil satu halaman pegawai beserta kode dan nama departemen.
      *
-     * @param string   $search       kata kunci, atau string kosong
-     * @param string   $status       `active`, `inactive`, atau string kosong
-     * @param int      $departmentId ID departemen, atau 0 untuk semua
-     * @param int      $limit        jumlah baris maksimum
-     * @param int      $offset       jumlah baris yang dilewati
-     * @param list<int> $employeeIds daftar ID pegawai, atau kosong untuk semua
+     * @param string       $search       kata kunci, atau string kosong
+     * @param string       $status       `active`, `inactive`, atau string kosong
+     * @param int          $departmentId ID departemen, atau 0 untuk semua
+     * @param int          $limit        jumlah baris maksimum
+     * @param int          $offset       jumlah baris yang dilewati
+     * @param list<int>    $employeeIds  daftar ID pegawai, atau kosong untuk semua
+     * @param list<string> $employeeNos  daftar nomor pegawai, atau kosong untuk semua
      *
      * @return list<array<string, mixed>> baris pegawai terurut berdasarkan nama
      */
@@ -63,6 +65,7 @@ final class EmployeeRepository
         int $limit,
         int $offset,
         array $employeeIds = [],
+        array $employeeNos = [],
     ): array {
         $builder = $this->db->table('employees e')
             ->select(
@@ -73,7 +76,7 @@ final class EmployeeRepository
             )
             ->join('departments d', 'd.id = e.department_id', 'left');
 
-        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds);
+        $this->applyFilters($builder, $search, $status, $departmentId, $employeeIds, $employeeNos);
 
         $rows = $builder
             ->orderBy('e.name', 'ASC')
@@ -142,6 +145,52 @@ final class EmployeeRepository
             ->getRowArray();
 
         return $row === null ? null : (int) $row['id'];
+    }
+
+    /**
+     * Mengambil ID dan PIN pegawai berdasarkan daftar nomor pegawai.
+     *
+     * Dipakai endpoint baca API agar klien kepegawaian bisa memfilter dengan
+     * `employee_no` (kunci bisnis lintas aplikasi) tanpa mengetahui ID/PIN internal.
+     * Jika ada `employee_no` yang tidak ditemukan, metode ini mengembalikan nama-nama
+     * yang hilang agar pemanggil dapat memberi error 422 yang jelas.
+     *
+     * @param list<string> $employeeNos daftar nomor pegawai unik
+     *
+     * @return array{ids: list<int>, pins: list<string>, missing: list<string>} hasil resolusi
+     */
+    public function resolveByEmployeeNos(array $employeeNos): array
+    {
+        if ($employeeNos === []) {
+            return ['ids' => [], 'pins' => [], 'missing' => []];
+        }
+
+        $rows = $this->db->table('employees')
+            ->select('id, employee_no, pin')
+            ->whereIn('employee_no', $employeeNos)
+            ->get()
+            ->getResultArray();
+
+        $ids   = [];
+        $pins  = [];
+        $found = [];
+
+        foreach ($rows as $row) {
+            $ids[]           = (int) $row['id'];
+            $pins[]          = (string) $row['pin'];
+            $found[(string) $row['employee_no']] = true;
+        }
+
+        $missing = array_values(array_filter(
+            $employeeNos,
+            static fn (string $no): bool => ! isset($found[$no]),
+        ));
+
+        return [
+            'ids'     => array_values(array_unique($ids)),
+            'pins'    => array_values(array_unique($pins)),
+            'missing' => $missing,
+        ];
     }
 
     /**
@@ -367,13 +416,14 @@ final class EmployeeRepository
     }
 
     /**
-     * Menambahkan filter pencarian, status, dan departemen pada query.
+     * Menambahkan filter pencarian, status, departemen, dan identitas pegawai pada query.
      *
      * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder      query builder
      * @param string                                    $search       kata kunci, atau string kosong
      * @param string                                    $status       `active`, `inactive`, atau string kosong
      * @param int                                       $departmentId ID departemen, atau 0 untuk semua
-     * @param list<int>                                  $employeeIds  daftar ID pegawai, atau kosong
+     * @param list<int>                                 $employeeIds  daftar ID pegawai, atau kosong
+     * @param list<string>                              $employeeNos  daftar nomor pegawai, atau kosong
      */
     private function applyFilters(
         BaseBuilder $builder,
@@ -381,6 +431,7 @@ final class EmployeeRepository
         string $status,
         int $departmentId,
         array $employeeIds = [],
+        array $employeeNos = [],
     ): void {
         $keyword = trim($search);
 
@@ -405,6 +456,10 @@ final class EmployeeRepository
 
         if ($employeeIds !== []) {
             $builder->whereIn('e.id', $employeeIds);
+        }
+
+        if ($employeeNos !== []) {
+            $builder->whereIn('e.employee_no', $employeeNos);
         }
     }
 }

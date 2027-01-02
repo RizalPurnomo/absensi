@@ -26,9 +26,13 @@ final readonly class ApiReadQuery
     /** Panjang maksimum PIN mengikuti kolom `employees.pin` dan `raw_logs.pin`. */
     private const MAX_PIN_LENGTH = 20;
 
+    /** Panjang maksimum nomor pegawai mengikuti kolom `employees.employee_no`. */
+    private const MAX_EMPLOYEE_NO_LENGTH = 30;
+
     /**
      * @param PeriodRange|null   $range          rentang tanggal wajib, atau null untuk endpoint tanpa periode
      * @param list<int>          $employeeIds    daftar ID pegawai unik, atau kosong untuk semua
+     * @param list<string>       $employeeNos    daftar nomor pegawai unik, atau kosong untuk semua
      * @param list<string>       $pins           daftar PIN unik, atau kosong untuk semua
      * @param int|null           $departmentId   ID departemen, atau null untuk semua
      * @param string             $status         status kehadiran untuk Attendance Report, atau kosong
@@ -39,6 +43,7 @@ final readonly class ApiReadQuery
     public function __construct(
         public ?PeriodRange $range,
         public array $employeeIds,
+        public array $employeeNos,
         public array $pins,
         public ?int $departmentId,
         public string $status,
@@ -70,7 +75,19 @@ final readonly class ApiReadQuery
             ?? self::DEFAULT_PER_PAGE;
         $departmentId   = self::parsePositiveInt($raw, 'department_id', null, 1, PHP_INT_MAX, $errors);
         $employeeIds    = self::parseEmployeeIds($raw, $errors);
+        $employeeNos    = self::parseEmployeeNos($raw, $errors);
         $pins           = self::parsePins($raw, $errors);
+
+        // Tolak kombinasi filter pegawai yang ambigu agar klien tidak salah asumsi.
+        // employee_no adalah kunci bisnis; gunakan salah satu bentuk filter.
+        if ($employeeNos !== [] && $employeeIds !== []) {
+            $errors['employee_nos'] = 'Gunakan salah satu: employee_nos atau employee_ids, bukan keduanya.';
+        }
+
+        if ($employeeNos !== [] && $pins !== []) {
+            $errors['employee_nos'] = 'Gunakan salah satu: employee_nos atau pins, bukan keduanya.';
+        }
+
         $withStatusEnum = $endpoint === ApiReadEndpoint::AttendanceReport
             || $endpoint === ApiReadEndpoint::Employees;
         $allowedStatus  = $withStatusEnum ? $endpoint->allowedStatuses() : [];
@@ -85,7 +102,7 @@ final readonly class ApiReadQuery
             throw new ApiValidationException($errors);
         }
 
-        return new self($range, $employeeIds, $pins, $departmentId, $status, $employeeStatus, $page, $perPage);
+        return new self($range, $employeeIds, $employeeNos, $pins, $departmentId, $status, $employeeStatus, $page, $perPage);
     }
 
     /**
@@ -220,6 +237,49 @@ final readonly class ApiReadQuery
         }
 
         return array_keys($ids);
+    }
+
+    /**
+     * Memvalidasi daftar nomor pegawai dari satu nilai atau array.
+     *
+     * Menerima `employee_nos` (array atau nilai tunggal) dan alias `employee_no`
+     * agar klien kepegawaian dapat memfilter langsung dengan kunci bisnisnya.
+     *
+     * @param array<string, mixed> $raw    parameter query
+     * @param array<string, string> $errors kumpulan error per field (diubah langsung)
+     *
+     * @return list<string> nomor pegawai unik terpangkas, atau kosong bila tidak diisi
+     */
+    private static function parseEmployeeNos(array $raw, array &$errors): array
+    {
+        $key = isset($raw['employee_nos']) ? 'employee_nos' : (isset($raw['employee_no']) ? 'employee_no' : null);
+
+        if ($key === null) {
+            return [];
+        }
+
+        $items = is_array($raw[$key]) ? $raw[$key] : [$raw[$key]];
+        $nos   = [];
+
+        foreach ($items as $item) {
+            if (! is_string($item) && ! is_int($item)) {
+                $errors['employee_nos'] = 'Harus berupa daftar nomor pegawai berupa teks.';
+
+                return [];
+            }
+
+            $no = trim((string) $item);
+
+            if ($no === '' || strlen($no) > self::MAX_EMPLOYEE_NO_LENGTH) {
+                $errors['employee_nos'] = 'Nomor pegawai wajib diisi dan maksimal ' . self::MAX_EMPLOYEE_NO_LENGTH . ' karakter.';
+
+                return [];
+            }
+
+            $nos[] = $no;
+        }
+
+        return array_values(array_unique($nos));
     }
 
     /**

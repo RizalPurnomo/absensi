@@ -7,6 +7,8 @@ Dokumen ini adalah acuan integrasi dua arah antara aplikasi absensi dengan:
 
 Implementasi seluruh kontrak ini telah selesai sesuai `docs/TASKS.md`: **T-043 fondasi autentikasi**, **T-044 baca data & laporan**, **T-045 terima cuti dari ecuti**, dan **T-046 verifikasi integrasi end-to-end**. Semua endpoint pada dokumen ini sudah diterapkan dan diuji.
 
+Untuk uji manual lewat Postman, impor `docs/postman/Absensi-API.postman_collection.json` (berisi request beserta assertion otomatis dan variabel lingkungan); ikuti petunjuk di deskripsi koleksi untuk provisioning token. Untuk contoh kode integrasi dari aplikasi klien **CodeIgniter 3.11** (kepegawaian/ecuti), lihat `docs/API_CLIENT_CI3.md`.
+
 ---
 
 ## 1. Fondasi dan keamanan (T-043)
@@ -116,7 +118,7 @@ curl -i https://absensi.example.id/api/v1/me \
 Ketentuan berikut dipakai konsisten oleh T-044 dan T-045 agar klien tidak perlu belajar format berbeda per endpoint.
 
 - **Filter tanggal:** `start_date` dan `end_date` berformat `Y-m-d`, `start_date <= end_date`, rentang maksimal **31 hari** (`App\Domain\Attendance\PeriodRange::MAX_DAYS`, sama dengan laporan web).
-- **Filter pegawai:** `employee_ids` (array ID `employees.id`, untuk master dan Attendance/Summary) atau `pins` (array PIN mesin, untuk Raw Data). Keduanya opsional; bila tidak diisi, semua pegawai dalam batas akses klien dikembalikan.
+- **Filter pegawai:** `employee_nos` (array/`employee_nos[]`, atau nilai tunggal `employee_no`) adalah kunci bisnis yang disarankan untuk semua endpoint baca karena sama dengan yang dipakai ecuti/leaves. `employee_ids` (array ID `employees.id`) dan `pins` (array PIN mesin, khusus Raw Data) tetap didukung untuk kompatibilitas; **jangan menggabungkan** `employee_nos` dengan `employee_ids` atau `pins` dalam satu request (422 `VALIDATION_ERROR`). Bila tidak diisi, semua pegawai dalam batas akses klien dikembalikan. Jika `employee_no` tidak ditemukan, API mengembalikan 422 dengan detail field `employee_nos`.
 - **Paginasi:** `page` (mulai 1, bawaan 1) dan `per_page` (bawaan 100, maksimal **500**). `meta` memuat `page`, `per_page`, `total`, `total_pages`.
 - **Urutan:** menaik menurut `work_date` lalu `employee_id` untuk laporan; `punch_time DESC, id DESC` untuk Raw Data (konsisten dengan `docs/DECISIONS.md` T-023).
 - **Status kehadiran:** `HADIR`, `ALPHA`, `INCOMPLETE`, `LIBUR`, `OFF`, `EXCEPTION`, `PENDING`; keterangan turunan mengikuti `AttendanceDescription` (T-024). Menit (`late_minutes`, `early_leave_minutes`, `work_minutes`, `overtime_minutes`) bilangan bulat.
@@ -130,9 +132,9 @@ Semua endpoint berikut membutuhkan scope `attendance:read` dan hanya menerima `G
 
 | Metode & path | Tujuan | Parameter utama |
 | ------------- | ------ | --------------- |
-| `GET /api/v1/employees` | Master pegawai aktif/nonaktif | `status` (`active`/`inactive`), `department_id`, `employee_ids`, `page`, `per_page` |
-| `GET /api/v1/attendance/report` | Attendance Report harian | `start_date`, `end_date`, `employee_ids`, `department_id`, `status`, `page`, `per_page` |
-| `GET /api/v1/raw-data` | Log tap mentah dari `raw_logs` | `start_date`, `end_date`, `pins`, `page`, `per_page` |
+| `GET /api/v1/employees` | Master pegawai aktif/nonaktif | `status` (`active`/`inactive`), `department_id`, `employee_nos[]` (disarankan) / `employee_ids[]`, `page`, `per_page` |
+| `GET /api/v1/attendance/report` | Attendance Report harian | `start_date`, `end_date`, `employee_nos[]` (disarankan) / `employee_ids[]`, `department_id`, `status`, `page`, `per_page` |
+| `GET /api/v1/raw-data` | Log tap mentah dari `raw_logs` | `start_date`, `end_date`, `employee_nos[]` (disarankan) / `pins[]`, `page`, `per_page` |
 
 ### 3.1 Contoh permintaan Attendance Report
 

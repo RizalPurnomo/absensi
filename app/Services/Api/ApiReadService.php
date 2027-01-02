@@ -53,8 +53,10 @@ final class ApiReadService
         $deptId = $query->departmentId ?? 0;
         $offset = ($query->page - 1) * $query->perPage;
 
-        $total = $this->employees->countAll('', $status, $deptId, $query->employeeIds);
-        $rows  = $this->employees->findPage('', $status, $deptId, $query->perPage, $offset, $query->employeeIds);
+        $employeeNos = $this->resolveEmployeeNos($query->employeeNos);
+
+        $total = $this->employees->countAll('', $status, $deptId, $query->employeeIds, $employeeNos);
+        $rows  = $this->employees->findPage('', $status, $deptId, $query->perPage, $offset, $query->employeeIds, $employeeNos);
 
         return new ApiPageResult(
             array_map(static fn (array $row): array => self::mapEmployee($row), $rows),
@@ -83,18 +85,20 @@ final class ApiReadService
         $status = $query->status !== '' ? $query->status : null;
         $offset = ($query->page - 1) * $query->perPage;
 
+        $employeeIds = $this->resolveEmployeeIds($query->employeeIds, $query->employeeNos);
+
         $total = $this->attendanceReports->count(
             $range->start(),
             $range->end(),
             $query->departmentId,
-            $query->employeeIds,
+            $employeeIds,
             $status,
         );
         $rows = $this->attendanceReports->findPage(
             $range->start(),
             $range->end(),
             $query->departmentId,
-            $query->employeeIds,
+            $employeeIds,
             $status,
             $query->perPage,
             $offset,
@@ -123,12 +127,14 @@ final class ApiReadService
         $range  = $this->requireRange($query->range);
         $offset = ($query->page - 1) * $query->perPage;
 
-        $total = $this->rawLogs->countForRange($range->start(), $range->end(), null, $query->pins);
+        $pins = $this->resolvePins($query->pins, $query->employeeNos);
+
+        $total = $this->rawLogs->countForRange($range->start(), $range->end(), null, $pins);
         $rows  = $this->rawLogs->findForRange(
             $range->start(),
             $range->end(),
             null,
-            $query->pins,
+            $pins,
             $query->perPage,
             $offset,
         );
@@ -157,6 +163,96 @@ final class ApiReadService
         }
 
         return $range;
+    }
+
+    /**
+     * Memvalidasi keberadaan `employee_no` dan mengembalikannya kembali.
+     *
+     * Dipakai endpoint master agar filter `employee_nos` memberi 422 yang jelas bila
+     * nomor pegawai tidak dikenal, alih-alih mengembalikan hasil kosong yang ambigu.
+     *
+     * @param list<string> $employeeNos nomor pegawai yang diminta, atau kosong
+     *
+     * @return list<string> nomor pegawai yang valid
+     *
+     * @throws ApiValidationException bila ada nomor pegawai yang tidak ditemukan
+     */
+    private function resolveEmployeeNos(array $employeeNos): array
+    {
+        if ($employeeNos === []) {
+            return [];
+        }
+
+        $resolved = $this->employees->resolveByEmployeeNos($employeeNos);
+
+        if ($resolved['missing'] !== []) {
+            throw new ApiValidationException([
+                'employee_nos' => 'Nomor pegawai tidak ditemukan: ' . implode(', ', $resolved['missing']) . '.',
+            ]);
+        }
+
+        return $employeeNos;
+    }
+
+    /**
+     * Menentukan daftar ID pegawai untuk query laporan.
+     *
+     * Bila klien mengirim `employee_nos`, nomor pegawai di-resolve ke ID internal
+     * sehingga endpoint tetap kompatibel dengan kunci bisnis lintas aplikasi.
+     *
+     * @param list<int>    $employeeIds  ID yang sudah diminta langsung
+     * @param list<string> $employeeNos  nomor pegawai yang diminta, atau kosong
+     *
+     * @return list<int> daftar ID pegawai final
+     *
+     * @throws ApiValidationException bila ada nomor pegawai yang tidak ditemukan
+     */
+    private function resolveEmployeeIds(array $employeeIds, array $employeeNos): array
+    {
+        if ($employeeNos === []) {
+            return $employeeIds;
+        }
+
+        $resolved = $this->employees->resolveByEmployeeNos($employeeNos);
+
+        if ($resolved['missing'] !== []) {
+            throw new ApiValidationException([
+                'employee_nos' => 'Nomor pegawai tidak ditemukan: ' . implode(', ', $resolved['missing']) . '.',
+            ]);
+        }
+
+        return $resolved['ids'];
+    }
+
+    /**
+     * Menentukan daftar PIN untuk query raw log.
+     *
+     * Raw log sumbernya adalah mesin (kunci PIN). Bila klien hanya punya
+     * `employee_no`, nomor pegawai di-resolve ke PIN agar klien tidak perlu
+     * mengetahui PIN mesin. `pins[]` langsung tetap didukung.
+     *
+     * @param list<string> $pins        PIN yang sudah diminta langsung
+     * @param list<string> $employeeNos nomor pegawai yang diminta, atau kosong
+     *
+     * @return list<string> daftar PIN final
+     *
+     * @throws ApiValidationException bila ada nomor pegawai yang tidak ditemukan
+     */
+    private function resolvePins(array $pins, array $employeeNos): array
+    {
+        if ($employeeNos === []) {
+            return $pins;
+        }
+
+        $resolved = $this->employees->resolveByEmployeeNos($employeeNos);
+
+        if ($resolved['missing'] !== []) {
+            throw new ApiValidationException([
+                'employee_nos' => 'Nomor pegawai tidak ditemukan: ' . implode(', ', $resolved['missing']) . '.',
+            ]);
+        }
+
+        return $resolved['pins'];
     }
 
     /**

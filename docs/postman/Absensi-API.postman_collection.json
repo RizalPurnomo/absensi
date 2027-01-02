@@ -1,0 +1,1456 @@
+{
+    "info": {
+        "_postman_id": "7f4c21a8-3b0d-4e6a-9c2f-8d1e5b0a4f31",
+        "name": "Absensi API — Integrasi Eksternal",
+        "description": "Koleksi uji API absensi (http://localhost:9999/api/v1) untuk aplikasi kepegawaian dan ecuti.\n\nCARA PAKAI:\n1. Buat dua kredensial di folder proyek:\n   php spark api:create-client kepegawaian \"Aplikasi Kepegawaian\" attendance:read\n   php spark api:create-client ecuti \"Aplikasi Ecuti\" leaves:write\n2. Salin kedua token yang dicetak sekali ke Collection Variables `tokenKepegawaian` dan `tokenEcuti`.\n3. Jalankan folder berurutan: 01 Fondasi ? 02 Kepegawaian (isi otomatis employeeId/employeeNo/pin) ? 03 Ecuti ? 04 Verifikasi.\n4. Setelah POST /leaves, jalankan worker `php spark attendance:calculate --limit=200` agar attendance_daily dihitung ulang sebelum mengecek folder 04.\n5. Endpoint API tidak memakai cookie login/CSRF; autentikasi memakai Authorization: Bearer <token>.\n6. Filter pegawai: endpoint baca mendukung `employee_nos[]` (kunci bisnis lintas aplikasi). `employee_ids[]` dan `pins[]` tetap didukung; jangan gabungkan `employee_nos[]` dengan `employee_ids[]`/`pins[]` (akan 422).\n\nKontrak lengkap: docs/API.md.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": {
+        "type": "noauth"
+    },
+    "event": [
+        {
+            "listen": "prerequest",
+            "script": {
+                "type": "text/javascript",
+                "exec": [
+                    "// Pastikan URL dasar tidak memiliki trailing slash ganda.",
+                    "const base = pm.collectionVariables.get('baseUrl').replace(/\\/+$/, '');",
+                    "pm.collectionVariables.set('baseUrl', base);"
+                ]
+            }
+        }
+    ],
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:9999/api/v1",
+            "type": "string"
+        },
+        {
+            "key": "tokenKepegawaian",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "tokenEcuti",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "employeeId",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "employeeNo",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "pin",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "startDate",
+            "value": "2026-12-01",
+            "type": "string"
+        },
+        {
+            "key": "endDate",
+            "value": "2026-12-31",
+            "type": "string"
+        },
+        {
+            "key": "leaveStartDate",
+            "value": "2026-12-21",
+            "type": "string"
+        },
+        {
+            "key": "leaveEndDate",
+            "value": "2026-12-22",
+            "type": "string"
+        },
+        {
+            "key": "leaveEndDateUpdated",
+            "value": "2026-12-23",
+            "type": "string"
+        },
+        {
+            "key": "externalId",
+            "value": "TEST-POSTMAN-001",
+            "type": "string"
+        },
+        {
+            "key": "leaveId",
+            "value": "",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "01 Fondasi & Keamanan",
+            "description": "Verifikasi token Bearer, scope, metode HTTP, dan envelope error JSON.",
+            "item": [
+                {
+                    "name": "GET /me tanpa token → 401",
+                    "request": {
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/me",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "me"
+                            ]
+                        },
+                        "description": "Token wajib diisi. Expected: 401 INVALID_API_TOKEN."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('401 INVALID_API_TOKEN', function () {",
+                                    "  pm.response.to.have.status(401);",
+                                    "  pm.expect(pm.response.json().error.code).to.equal('INVALID_API_TOKEN');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /me (kepegawaian) → 200",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/me",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "me"
+                            ]
+                        },
+                        "description": "Verifikasi identitas klien kepegawaian. Expected: 200 dengan client_code = kepegawaian."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Identitas klien kepegawaian', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data.client_code).to.equal('kepegawaian');",
+                                    "  pm.expect(j.data.scopes).to.include('attendance:read');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /me (ecuti) → 200",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/me",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "me"
+                            ]
+                        },
+                        "description": "Verifikasi identitas klien ecuti. Expected: 200 dengan client_code = ecuti."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Identitas klien ecuti', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data.client_code).to.equal('ecuti');",
+                                    "  pm.expect(j.data.scopes).to.include('leaves:write');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /employees dengan token ecuti → 403",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/employees",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "employees"
+                            ]
+                        },
+                        "description": "Klien tanpa scope attendance:read ditolak. Expected: 403 INSUFFICIENT_SCOPE."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('403 INSUFFICIENT_SCOPE', function () {",
+                                    "  pm.response.to.have.status(403);",
+                                    "  pm.expect(pm.response.json().error.code).to.equal('INSUFFICIENT_SCOPE');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves dengan token kepegawaian → 403",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"{{externalId}}\",\n  \"employee_no\": \"{{employeeNo}}\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDate}}\",\n  \"reason\": \"Uji scope\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "Klien tanpa scope leaves:write ditolak. Expected: 403 INSUFFICIENT_SCOPE."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('403 INSUFFICIENT_SCOPE', function () {",
+                                    "  pm.response.to.have.status(403);",
+                                    "  pm.expect(pm.response.json().error.code).to.equal('INSUFFICIENT_SCOPE');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /attendance/report → 405",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/attendance/report",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "report"
+                            ]
+                        },
+                        "description": "Endpoint baca hanya menerima GET. Expected: 405 METHOD_NOT_ALLOWED."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('405 METHOD_NOT_ALLOWED', function () {",
+                                    "  pm.response.to.have.status(405);",
+                                    "  pm.expect(pm.response.json().error.code).to.equal('METHOD_NOT_ALLOWED');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "02 Arah Kepegawaian (Baca)",
+            "description": "Master pegawai, Attendance Report, Raw Data, dan uji validasi. Jalankan GET /employees lebih dulu untuk mengisi employeeId, employeeNo, dan pin secara otomatis.",
+            "item": [
+                {
+                    "name": "GET /employees",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/employees?status=active&per_page=500",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "employees"
+                            ],
+                            "query": [
+                                {
+                                    "key": "status",
+                                    "value": "active"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "500"
+                                }
+                            ]
+                        },
+                        "description": "Master pegawai aktif. Menyimpan pegawai pertama ke variabel employeeId, employeeNo, dan pin untuk request berikutnya."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 dan meta paginasi', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data).to.be.an('array');",
+                                    "  pm.expect(j.meta).to.have.all.keys('page', 'per_page', 'total', 'total_pages');",
+                                    "  if (j.data.length > 0) {",
+                                    "    pm.collectionVariables.set('employeeId', String(j.data[0].id));",
+                                    "    pm.collectionVariables.set('employeeNo', j.data[0].employee_no);",
+                                    "    pm.collectionVariables.set('pin', j.data[0].pin);",
+                                    "  }",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /attendance/report",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/attendance/report?start_date={{startDate}}&end_date={{endDate}}&employee_ids[]={{employeeId}}&per_page=500",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "report"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "employee_ids[]",
+                                    "value": "{{employeeId}}"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "500"
+                                }
+                            ]
+                        },
+                        "description": "Attendance Report harian (rentang maks. 31 hari, paginasi maks. 500). Hasil identik dengan laporan web pada filter sama."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 Attendance Report', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data).to.be.an('array');",
+                                    "  pm.expect(j.meta).to.have.all.keys('page', 'per_page', 'total', 'total_pages');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /raw-data",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/raw-data?start_date={{startDate}}&end_date={{endDate}}&pins[]={{pin}}&per_page=500",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "raw-data"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "pins[]",
+                                    "value": "{{pin}}"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "500"
+                                }
+                            ]
+                        },
+                        "description": "Tap mentah dari raw_logs, urutan punch_time DESC lalu id DESC."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 Raw Data', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data).to.be.an('array');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /employees by employee_no",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/employees?employee_nos[]={{employeeNo}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "employees"
+                            ],
+                            "query": [
+                                {
+                                    "key": "employee_nos[]",
+                                    "value": "{{employeeNo}}"
+                                }
+                            ]
+                        },
+                        "description": "Filter master pegawai langsung dengan employee_no (kunci bisnis). Cocok untuk aplikasi kepegawaian yang tidak menyimpan ID/PIN internal absensi."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 dan memuat pegawai sesuai employee_no', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data).to.be.an('array');",
+                                    "  if (j.data.length > 0) {",
+                                    "    pm.expect(j.data[0].employee_no).to.equal(pm.collectionVariables.get('employeeNo'));",
+                                    "    pm.collectionVariables.set('employeeId', String(j.data[0].id));",
+                                    "    pm.collectionVariables.set('pin', j.data[0].pin);",
+                                    "  }",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /attendance/report by employee_no",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/attendance/report?start_date={{startDate}}&end_date={{endDate}}&employee_nos[]={{employeeNo}}&per_page=500",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "report"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "employee_nos[]",
+                                    "value": "{{employeeNo}}"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "500"
+                                }
+                            ]
+                        },
+                        "description": "Attendance Report difilter dengan employee_no (tanpa perlu mengetahui employee_id internal)."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 Attendance Report by employee_no', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data).to.be.an('array');",
+                                    "  j.data.forEach(r => pm.expect(r.employee_no).to.equal(pm.collectionVariables.get('employeeNo')));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /raw-data by employee_no",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/raw-data?start_date={{startDate}}&end_date={{endDate}}&employee_nos[]={{employeeNo}}&per_page=500",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "raw-data"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "employee_nos[]",
+                                    "value": "{{employeeNo}}"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "500"
+                                }
+                            ]
+                        },
+                        "description": "Raw Data difilter dengan employee_no. Server me-resolve employee_no ke PIN mesin secara internal, sehingga klien kepegawaian tidak perlu mengetahui PIN."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 Raw Data by employee_no', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data).to.be.an('array');",
+                                    "  // Semua baris yang terpetakan ke pegawai harus punya employee_no yang diminta.",
+                                    "  j.data.forEach(r => { if (r.employee_no !== null) pm.expect(r.employee_no).to.equal(pm.collectionVariables.get('employeeNo')); });",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /raw-data employee_nos + pins bersamaan ? 422",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/raw-data?start_date={{startDate}}&end_date={{endDate}}&employee_nos[]={{employeeNo}}&pins[]={{pin}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "raw-data"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "employee_nos[]",
+                                    "value": "{{employeeNo}}"
+                                },
+                                {
+                                    "key": "pins[]",
+                                    "value": "{{pin}}"
+                                }
+                            ]
+                        },
+                        "description": "Kombinasi filter pegawai yang ambigu ditolak 422."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('422 kombinasi filter ambigu', function () {",
+                                    "  pm.response.to.have.status(422);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.error.code).to.equal('VALIDATION_ERROR');",
+                                    "  pm.expect(j.error.details).to.have.property('employee_nos');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /attendance/report rentang > 31 hari → 422",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/attendance/report?start_date=2026-12-01&end_date=2027-01-31",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "report"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "2026-12-01"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "2027-01-31"
+                                }
+                            ]
+                        },
+                        "description": "Expected: 422 VALIDATION_ERROR dengan details.end_date."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('422 rentang terlalu panjang', function () {",
+                                    "  pm.response.to.have.status(422);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.error.code).to.equal('VALIDATION_ERROR');",
+                                    "  pm.expect(j.error.details).to.have.property('end_date');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /raw-data per_page 501 → 422",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/raw-data?start_date={{startDate}}&end_date={{endDate}}&per_page=501",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "raw-data"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{startDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{endDate}}"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "501"
+                                }
+                            ]
+                        },
+                        "description": "Expected: 422 VALIDATION_ERROR dengan details.per_page."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('422 per_page melebihi 500', function () {",
+                                    "  pm.response.to.have.status(422);",
+                                    "  pm.expect(pm.response.json().error.details).to.have.property('per_page');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "03 Arah Ecuti (Tulis Cuti)",
+            "description": "Kirim, kirim ulang (idempoten), ubah, dan batalkan cuti. Jalankan berurutan. Semua request memakai token leaves:write dan body JSON.",
+            "item": [
+                {
+                    "name": "POST /leaves (baru / perbarui)",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"{{externalId}}\",\n  \"employee_no\": \"{{employeeNo}}\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDate}}\",\n  \"reason\": \"Uji integrasi Postman\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "Baru → 201 Created; pengiriman ulang external_id sama → 200 OK. Status approved, source ecuti, dan hari terdampak masuk calculation_queue."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('201/200 dengan status approved dan source ecuti', function () {",
+                                    "  pm.expect([201, 200]).to.include(pm.response.code);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data.status).to.equal('approved');",
+                                    "  pm.expect(j.data.source).to.equal('ecuti');",
+                                    "  pm.expect(j.data.exception_type_code).to.equal('CUTI');",
+                                    "  pm.collectionVariables.set('leaveId', String(j.data.id));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves (kirim ulang idempoten) → 200",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"{{externalId}}\",\n  \"employee_no\": \"{{employeeNo}}\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDate}}\",\n  \"reason\": \"Uji integrasi Postman\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "Payload identik dengan request sebelumnya. Expected: 200 dengan id yang sama (tidak ada duplikasi baris)."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 idempoten dengan id sama', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  const saved = pm.collectionVariables.get('leaveId');",
+                                    "  if (saved) pm.expect(String(j.data.id)).to.equal(saved);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves (ubah rentang) → 200",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"{{externalId}}\",\n  \"employee_no\": \"{{employeeNo}}\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDateUpdated}}\",\n  \"reason\": \"Uji integrasi Postman (diubah)\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "Perubahan tanggal pada external_id sama. Tanggal lama dan baru sama-sama di-enqueue. Expected: 200 dengan id sama."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 pembaruan dengan id sama', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  const saved = pm.collectionVariables.get('leaveId');",
+                                    "  if (saved) pm.expect(String(j.data.id)).to.equal(saved);",
+                                    "  pm.expect(j.data.end_date).to.equal(pm.collectionVariables.get('leaveEndDateUpdated'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves/cancel → 200",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"{{externalId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves/cancel",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves",
+                                "cancel"
+                            ]
+                        },
+                        "description": "Pembatalan idempoten: status rejected dan hari terdampak di-enqueue ulang."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 status rejected', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.data.external_id).to.equal(pm.collectionVariables.get('externalId'));",
+                                    "  pm.expect(j.data.status).to.equal('rejected');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves/cancel external_id tak dikenal → 404",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"TEST-POSTMAN-TIDAK-ADA\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves/cancel",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves",
+                                "cancel"
+                            ]
+                        },
+                        "description": "Expected: 404 NOT_FOUND."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('404 NOT_FOUND', function () {",
+                                    "  pm.response.to.have.status(404);",
+                                    "  pm.expect(pm.response.json().error.code).to.equal('NOT_FOUND');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves employee_no tak dikenal → 422",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"TEST-POSTMAN-INVALID\",\n  \"employee_no\": \"TIDAK-ADA\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDate}}\",\n  \"reason\": \"Uji validasi\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "Expected: 422 VALIDATION_ERROR dengan details.employee_no."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('422 employee_no tidak ditemukan', function () {",
+                                    "  pm.response.to.have.status(422);",
+                                    "  const j = pm.response.json();",
+                                    "  pm.expect(j.error.code).to.equal('VALIDATION_ERROR');",
+                                    "  pm.expect(j.error.details).to.have.property('employee_no');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /leaves izin parsial pada rentang > 1 hari → 422",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenEcuti}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"external_id\": \"TEST-POSTMAN-PARTIAL\",\n  \"employee_no\": \"{{employeeNo}}\",\n  \"start_date\": \"{{leaveStartDate}}\",\n  \"end_date\": \"{{leaveEndDateUpdated}}\",\n  \"start_time\": \"13:00\",\n  \"end_time\": \"15:00\",\n  \"reason\": \"Uji validasi parsial\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/leaves",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "leaves"
+                            ]
+                        },
+                        "description": "start_time/end_time hanya sah bila start_date = end_date. Expected: 422 dengan details.end_date."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('422 izin parsial di luar satu hari', function () {",
+                                    "  pm.response.to.have.status(422);",
+                                    "  pm.expect(pm.response.json().error.details).to.have.property('end_date');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "04 Verifikasi Setelah Worker",
+            "description": "Jalankan `php spark attendance:calculate --limit=200` di terminal sebelum request ini. Uji urutan: POST /leaves (aktif) → worker → request pertama; POST /leaves/cancel → worker → request kedua.",
+            "item": [
+                {
+                    "name": "GET /attendance/report saat cuti aktif",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/attendance/report?start_date={{leaveStartDate}}&end_date={{leaveEndDateUpdated}}&employee_ids[]={{employeeId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "report"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{leaveStartDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{leaveEndDateUpdated}}"
+                                },
+                                {
+                                    "key": "employee_ids[]",
+                                    "value": "{{employeeId}}"
+                                }
+                            ]
+                        },
+                        "description": "Setelah worker memproses antrean cuti, baris pada tanggal cuti harus status EXCEPTION, description 'Cuti', exception_type_code 'CUTI'."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 dan baris cuti berstatus EXCEPTION bila tersedia', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const rows = pm.response.json().data;",
+                                    "  const leaveRow = rows.find(r => r.work_date === pm.collectionVariables.get('leaveStartDate'));",
+                                    "  if (leaveRow) {",
+                                    "    pm.expect(leaveRow.status).to.equal('EXCEPTION');",
+                                    "    pm.expect(leaveRow.exception_type_code).to.equal('CUTI');",
+                                    "    pm.expect(leaveRow.description).to.equal('Cuti');",
+                                    "  }",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /raw-data tetap utuh (immutable)",
+                    "request": {
+                        "auth": {
+                            "type": "bearer",
+                            "bearer": [
+                                {
+                                    "key": "token",
+                                    "value": "{{tokenKepegawaian}}",
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/raw-data?start_date={{leaveStartDate}}&end_date={{leaveEndDateUpdated}}&pins[]={{pin}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "raw-data"
+                            ],
+                            "query": [
+                                {
+                                    "key": "start_date",
+                                    "value": "{{leaveStartDate}}"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "{{leaveEndDateUpdated}}"
+                                },
+                                {
+                                    "key": "pins[]",
+                                    "value": "{{pin}}"
+                                }
+                            ]
+                        },
+                        "description": "Tap mentah tidak pernah diubah oleh proses cuti maupun kalkulasi."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('200 Raw Data', function () {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data).to.be.an('array');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -251,6 +251,65 @@ final class ApiReadEndpointsTest extends CIUnitTestCase
     }
 
     /**
+     * Endpoint baca mendukung filter `employee_nos[]` sebagai kunci bisnis lintas aplikasi.
+     *
+     * Ini memungkinkan klien kepegawaian memfilter langsung dengan `employee_no`
+     * tanpa mengetahui `employee_id` internal atau PIN mesin.
+     */
+    public function testReadEndpointsAcceptEmployeeNosFilter(): void
+    {
+        $employees = $this->jsonPayload('api/v1/employees?employee_nos[]=E001');
+        self::assertSame(1, $employees['meta']['total']);
+        self::assertSame('E001', $employees['data'][0]['employee_no']);
+        self::assertSame('1001', $employees['data'][0]['pin']);
+
+        $report = $this->jsonPayload('api/v1/attendance/report?start_date=2026-12-01&end_date=2026-12-02&employee_nos[]=E001');
+        self::assertSame(2, $report['meta']['total']);
+        self::assertSame([1, 1], array_column($report['data'], 'employee_id'));
+        self::assertSame(['E001', 'E001'], array_column($report['data'], 'employee_no'));
+
+        $raw = $this->jsonPayload('api/v1/raw-data?start_date=2026-12-01&end_date=2026-12-01&employee_nos[]=E001');
+        self::assertSame(2, $raw['meta']['total']);
+        self::assertSame(['1001', '1001'], array_column($raw['data'], 'pin'));
+        self::assertSame(['E001', 'E001'], array_column($raw['data'], 'employee_no'));
+    }
+
+    /**
+     * Kombinasi `employee_nos` dengan filter ID/PIN ditolak agar tidak ambigu.
+     */
+    public function testAmbiguousEmployeeFilterCombinationReturns422(): void
+    {
+        $cases = [
+            'api/v1/employees?employee_nos[]=E001&employee_ids[]=1',
+            'api/v1/attendance/report?start_date=2026-12-01&end_date=2026-12-01&employee_nos[]=E001&employee_ids[]=1',
+            'api/v1/raw-data?start_date=2026-12-01&end_date=2026-12-01&employee_nos[]=E001&pins[]=1001',
+        ];
+
+        foreach ($cases as $path) {
+            $response = $this->withHeaders($this->bearer(self::TOKEN_READ))->get($path)->response();
+            self::assertSame(422, $response->getStatusCode(), $path);
+            $payload = json_decode($response->getBody(), true);
+            self::assertSame('VALIDATION_ERROR', $payload['error']['code'] ?? '', $path);
+            self::assertArrayHasKey('employee_nos', $payload['error']['details'] ?? [], $path);
+        }
+    }
+
+    /**
+     * `employee_nos` yang tidak dikenal menghasilkan 422 yang jelas.
+     */
+    public function testUnknownEmployeeNoReturns422(): void
+    {
+        $response = $this->withHeaders($this->bearer(self::TOKEN_READ))
+            ->get('api/v1/raw-data?start_date=2026-12-01&end_date=2026-12-01&employee_nos[]=TIDAK-ADA')
+            ->response();
+
+        self::assertSame(422, $response->getStatusCode());
+        $payload = json_decode($response->getBody(), true);
+        self::assertSame('VALIDATION_ERROR', $payload['error']['code'] ?? '');
+        self::assertStringContainsString('TIDAK-ADA', (string) ($payload['error']['details']['employee_nos'] ?? ''));
+    }
+
+    /**
      * Endpoint baca tidak pernah menulis `raw_logs` maupun `attendance_daily`, termasuk baris terkunci.
      */
     public function testReadEndpointsNeverWriteProtectedTables(): void
